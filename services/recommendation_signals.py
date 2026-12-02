@@ -91,12 +91,34 @@ def record_signal(
         return False
 
 
+def record_signal_repeated(
+    child_id: int, source_type: str, source_id: int, signal: str, count: int, *, max_count: int = 20
+) -> bool:
+    """Write `count` identical signal rows in one statement (one transaction)."""
+    n = min(max(int(count or 0), 0), max_count)
+    if n <= 0:
+        return False
+    signal_name = str(signal or "").upper()
+    source = normalize_source_type(source_type)
+    if signal_name not in SIGNALS or source not in {"SOCIAL", "CURATED", "CREATOR"}:
+        return False
+    try:
+        execute(
+            """INSERT INTO recommendation_signals
+                   (child_id,source_type,source_id,signal,weight,metadata)
+               SELECT %s,%s,%s,%s,%s,'{}'::jsonb FROM generate_series(1,%s)""",
+            (int(child_id), source, int(source_id), signal_name, SIGNAL_WEIGHTS[signal_name], n),
+        )
+        return True
+    except Exception:
+        return False
+
+
 def record_reel_completion(
     child_id: int, source_type: str, source_id: int, replay_count: int = 0
 ) -> None:
     record_signal(child_id, source_type, source_id, "REEL_COMPLETION")
-    for _ in range(min(max(int(replay_count or 0), 0), 20)):
-        record_signal(child_id, source_type, source_id, "REEL_REPLAY")
+    record_signal_repeated(child_id, source_type, source_id, "REEL_REPLAY", replay_count)
 
 
 def signal_scores(child_id: int, items: list[dict]) -> dict[tuple[str, int], float]:

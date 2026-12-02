@@ -53,7 +53,7 @@ def _defaults(child_id=None):
 
 import time as _time
 _controls_cache = {}
-_controls_cache_ttl = 15.0
+_controls_cache_ttl = 3.0
 
 
 def controls_for_child(child_id):
