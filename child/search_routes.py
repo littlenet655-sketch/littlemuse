@@ -12,6 +12,7 @@ from urllib.parse import quote_plus
 from flask import Blueprint, jsonify, render_template, request, session
 
 from child.service import (
+    batch_relationship_states,
     discoverable_children,
     is_following,
     is_follow_pending,
@@ -277,9 +278,12 @@ def discover_search():
 
     person_term = _clean_query(q) if q and not q.startswith("#") else None
     kids = discoverable_children(viewer_id, person_term, 30)
+    # One query for all cards instead of 2 per card (Neon round-trip budget).
+    rel_map = batch_relationship_states(viewer_id, [c["user_id"] for c in kids])
     for child in kids:
-        child["is_following"] = is_following(viewer_id, child["user_id"])
-        child["is_pending"] = is_follow_pending(viewer_id, child["user_id"])
+        rel = rel_map.get(int(child["user_id"]), {})
+        child["is_following"] = bool(rel.get("is_following", False))
+        child["is_pending"] = bool(rel.get("is_pending", False))
 
     posts = search_visible_posts(viewer_id, q, 50 if q else 30)
     tags = visible_hashtags(viewer_id, "", 6)

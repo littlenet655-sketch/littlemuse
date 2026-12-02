@@ -120,9 +120,11 @@ def discover():
         return render_template('discover.html',children=[],recommended_posts=[],search_query="",active_tag="",pii_warning=True)
     person_term = q.lstrip('#').strip() if q and not q.startswith('#') and not tag else None
     kids = discoverable_children(viewer_id,person_term,30)
+    rel_map = batch_relationship_states(viewer_id, [k['user_id'] for k in kids])
     for k in kids:
-        k['is_following'] = is_following(viewer_id, k['user_id'])
-        k['is_pending'] = is_follow_pending(viewer_id, k['user_id'])
+        rel = rel_map.get(int(k['user_id']), {})
+        k['is_following'] = bool(rel.get('is_following', False))
+        k['is_pending'] = bool(rel.get('is_pending', False))
     cats = effective_categories(viewer_id);age_grp = _age_group(viewer_id)
     allowed_child_ids = [viewer_id] + discoverable_child_ids(viewer_id)
     if search_term:
