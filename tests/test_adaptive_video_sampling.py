@@ -17,8 +17,10 @@ def _signals(**overrides):
     return base
 
 
-def test_first_pass_is_first_plus_later_frame():
-    assert _initial_frame_indices(100, 8) == [0, 69]
+def test_first_pass_covers_five_fractions_within_budget():
+    assert _initial_frame_indices(100, 8) == [0, 15, 35, 50, 69, 89]
+    assert _initial_frame_indices(100, 3) == [0, 35, 69]
+    assert len(_initial_frame_indices(100, 4)) == 4
     assert _initial_frame_indices(2, 8) == [0, 1]
     assert _initial_frame_indices(1, 8) == [0]
     assert _initial_frame_indices(100, 1) == [0]

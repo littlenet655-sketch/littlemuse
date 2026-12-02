@@ -40,6 +40,8 @@ def get_parent_verification_data(token):
                 pcm.approval_token,
                 pcm.approval_status,
                 pcm.approved,
+                pcm.is_token_used,
+                (pcm.approval_token_expires_at < NOW()) AS approval_token_expired,
                 u.username AS child_username,
                 u.full_name AS child_name,
                 u.age AS child_age,
@@ -53,6 +55,17 @@ def get_parent_verification_data(token):
         return data
     finally:
         conn.close()
+
+def _token_map_unusable(map_data, token):
+    """True when the map row is rejected, used, approved or its approval token expired."""
+    if map_data.get("is_token_used") or map_data.get("approved"):
+        return True
+    if (map_data.get("approval_status") or "").upper() == "REJECTED":
+        return True
+    if token == map_data.get("approval_token") and map_data.get("approval_token_expired"):
+        return True
+    return False
+
 
 def _validate_token_guardian_form(map_data, form_data):
     """Shared validation for the token-based guardian verification form.
@@ -176,6 +189,9 @@ def process_parent_verification(token, form_data):
     if not map_data:
         return {"success": False, "error": "Invalid or expired verification invitation link."}
 
+    if _token_map_unusable(map_data, token):
+        return {"success": False, "error": "This verification link has already been used, declined or has expired."}
+
     child_id = map_data["child_id"]
     parent_email = map_data["parent_email"].strip().lower()
 
@@ -255,7 +271,10 @@ def process_parent_verification(token, form_data):
         auto_approved = form_data.get("auto_approve") == "1"
         if auto_approved:
             # Instant 1-Step Activation: the parent proved email ownership via OTP.
-            cur.execute("UPDATE users SET account_status = 'ACTIVE' WHERE user_id = %s", (child_id,))
+            cur.execute("UPDATE users SET account_status = 'ACTIVE' WHERE user_id = %s AND account_status = 'PENDING_APPROVAL'", (child_id,))
+            if cur.rowcount == 0:
+                conn.rollback()
+                return {"success": False, "error": "This child account is not awaiting approval."}
             cur.execute(
                 """UPDATE parent_child_map
                    SET parent_id = %s,

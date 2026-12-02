@@ -23,11 +23,15 @@ def _frame_count(path: str):
 
 
 def _initial_frame_indices(total: int, budget: int) -> list[int]:
-    """Cheap first pass: frame zero plus one later frame around 70%."""
+    """Cheap first pass: frame zero plus frames near 15/35/50/70/90%, within budget."""
     total=max(0,int(total));budget=max(1,int(budget))
     if total<=1 or budget==1:return [0]
-    later=max(1,min(total-1,int(round((total-1)*0.70))))
-    return [0,later] if later else [0]
+    # Priority order decides which frames survive a small budget.
+    picked=[0]
+    for frac in (0.70,0.35,0.50,0.15,0.90):
+        idx=max(0,min(total-1,int(round((total-1)*frac))))
+        if idx not in picked:picked.append(idx)
+    return sorted(picked[:budget])
 
 
 def _signals_uncertain(signals: dict) -> bool:
@@ -86,7 +90,7 @@ def _sample_indices(path: str, indices: list[int]):
 
 
 def _adaptive_sample_frames(path: str, requested: int, force_expand: bool=False):
-    """Two-frame first pass; expand to scene+uniform evidence only when needed."""
+    """Multi-frame first pass; expand to scene+uniform evidence only when needed."""
     total=_frame_count(path)
     if total<=0:return [],[],[],False,[]
 

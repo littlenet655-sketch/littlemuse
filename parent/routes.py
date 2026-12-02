@@ -8,6 +8,7 @@ from services.social import notify
 from services.behavior import behavior_summary
 from services.controls import controls_for_child, save_controls, SAFE_CATEGORIES
 from services.audit import log
+from services.request_args import child_id_or_400
 from auth.service import create_child_by_parent
 from safety.text_service import check_text
 from safety.policy import decide
@@ -16,19 +17,28 @@ parent_bp=Blueprint('parent',__name__,template_folder='templates')
 @parent_required
 def dashboard():
     kids=children(session['user_id'])
+    kid_ids=[k['user_id'] for k in kids]
+    uid=session['user_id']
+    limits_by={};safety_by={};reviews_by={};quiz_by={}
+    if kid_ids:
+        # Batched per-child lookups: one query each for all children.
+        limits_by={r['child_id']:r for r in fetch_all('SELECT * FROM child_time_limits WHERE child_id=ANY(%s)',(kid_ids,))}
+        safety_by={r['child_id']:r for r in fetch_all('SELECT child_id,safety_level FROM parent_safety_settings WHERE child_id=ANY(%s)',(kid_ids,))}
+        # Badge must agree with the safety queue (same approved-mapping filter),
+        # matching the mobile dashboard open_reviews filter.
+        reviews_by={r['child_id']:r['n'] for r in fetch_all("SELECT e.child_id,COUNT(*) n FROM moderation_events e WHERE e.child_id=ANY(%s) AND e.decision='REVIEW' AND e.status='OPEN' AND EXISTS (SELECT 1 FROM parent_child_map m JOIN users p ON p.user_id=%s AND p.role='PARENT' AND p.account_status='ACTIVE' WHERE m.child_id=e.child_id AND m.approved=TRUE AND m.approval_status='APPROVED' AND (m.parent_id=%s OR m.verified_parent_id=%s)) GROUP BY e.child_id",(kid_ids,uid,uid,uid))}
+        quiz_by={r['child_id']:r for r in fetch_all("""SELECT child_id,COUNT(*) attempted,COUNT(*) FILTER (WHERE is_correct) correct
+            FROM child_quiz_attempts WHERE child_id=ANY(%s) AND attempted_at>=NOW()-INTERVAL '7 days' GROUP BY child_id""",(kid_ids,))}
     for k in kids:
         cid=k['user_id']
         k['minutes_today']=minutes_today(cid)
-        k['limit']=fetch_one('SELECT * FROM child_time_limits WHERE child_id=%s',(cid,))
-        k['safety']=fetch_one('SELECT safety_level FROM parent_safety_settings WHERE child_id=%s',(cid,)) or {'safety_level':'STRICT'}
-        # Badge must agree with the safety queue (same approved-mapping filter),
-        # matching the mobile dashboard open_reviews filter.
-        k['open_reviews']=(fetch_one("SELECT COUNT(*) n FROM moderation_events e WHERE e.child_id=%s AND e.decision='REVIEW' AND e.status='OPEN' AND EXISTS (SELECT 1 FROM parent_child_map m JOIN users p ON p.user_id=%s AND p.role='PARENT' AND p.account_status='ACTIVE' WHERE m.child_id=e.child_id AND m.approved=TRUE AND m.approval_status='APPROVED' AND (m.parent_id=%s OR m.verified_parent_id=%s))",(cid,session['user_id'],session['user_id'],session['user_id'])) or {'n':0})['n']
+        k['limit']=limits_by.get(cid)
+        k['safety']=safety_by.get(cid) or {'safety_level':'STRICT'}
+        k['open_reviews']=reviews_by.get(cid,0)
         k['controls']=controls_for_child(cid)
         k['presence']=online_state(cid)
         k['behavior']=behavior_summary(cid)
-        quiz=fetch_one("""SELECT COUNT(*) attempted,COUNT(*) FILTER (WHERE is_correct) correct
-            FROM child_quiz_attempts WHERE child_id=%s AND attempted_at>=NOW()-INTERVAL '7 days'""",(cid,)) or {'attempted':0,'correct':0}
+        quiz=quiz_by.get(cid) or {'attempted':0,'correct':0}
         attempted=int(quiz.get('attempted') or 0);correct=int(quiz.get('correct') or 0)
         k['quiz_7d']={'attempted':attempted,'correct':correct,'accuracy':round(correct*100/attempted) if attempted else 0}
     parent_user = fetch_one("SELECT email FROM users WHERE user_id=%s", (session['user_id'],))
@@ -176,7 +186,7 @@ def follow_action():
 @parent_bp.route('/parent/time-limit/',methods=['GET','POST'])
 @parent_required
 def time_limit():
-    kids=children(session['user_id']);cid=int(request.values.get('child_id') or (kids[0]['user_id'] if kids else 0))
+    kids=children(session['user_id']);cid=child_id_or_400(request.values,kids)
     if not owns(session['user_id'],cid):return ('Forbidden',403)
     if request.method=='POST':
         action=request.form.get('action') or 'save_limit'
@@ -361,7 +371,7 @@ def review(event_id):
 @limiter.limit('30 per minute')
 @parent_required
 def parent_controls():
-    kids=children(session['user_id']);cid=int(request.values.get('child_id') or (kids[0]['user_id'] if kids else 0))
+    kids=children(session['user_id']);cid=child_id_or_400(request.values,kids)
     if not owns(session['user_id'],cid):return ('Forbidden',403)
     if request.method=='POST':
         before=controls_for_child(cid)
@@ -378,7 +388,7 @@ def parent_controls():
 @parent_bp.route('/parent/safety-level/',methods=['POST'])
 @parent_required
 def safety_level():
-    cid=int(request.form.get('child_id',0));level=request.form.get('safety_level','STRICT').upper()
+    cid=child_id_or_400(request.form,[]);level=request.form.get('safety_level','STRICT').upper()
     if not owns(session['user_id'],cid) or level not in {'STANDARD','STRICT','VERY_STRICT'}:return jsonify(error='invalid'),400
     execute('INSERT INTO parent_safety_settings(child_id,parent_id,safety_level) VALUES(%s,%s,%s) ON CONFLICT(child_id) DO UPDATE SET safety_level=EXCLUDED.safety_level,updated_at=NOW()',(cid,session['user_id'],level));return redirect('/parent/dashboard/')
 @parent_bp.route('/parent/notifications/')
@@ -405,7 +415,7 @@ def notifications_unread():
 @parent_bp.route('/parent/content-approval/',methods=['GET','POST'])
 @parent_required
 def content_approval():
-    kids=children(session['user_id']);cid=int(request.values.get('child_id') or (kids[0]['user_id'] if kids else 0))
+    kids=children(session['user_id']);cid=child_id_or_400(request.values,kids)
     if not owns(session['user_id'],cid):return ('Forbidden',403)
     if request.method=='POST':
         for table,col in [('child_skills','skill_id'),('child_interests','interest_id'),('child_ambitions','ambition_id')]:
@@ -418,7 +428,7 @@ def content_approval():
 @parent_bp.route('/parent/child-posts/')
 @parent_required
 def child_posts():
-    kids=children(session['user_id']);cid=int(request.args.get('child_id') or (kids[0]['user_id'] if kids else 0))
+    kids=children(session['user_id']);cid=child_id_or_400(request.args,kids)
     if not owns(session['user_id'],cid):return ('Forbidden',403)
     return render_template('child_posts.html',posts=fetch_all('SELECT * FROM posts WHERE child_id=%s ORDER BY created_at DESC',(cid,)),child_id=cid)
 
@@ -430,14 +440,14 @@ def deleted_posts():
 @parent_bp.route('/parent/usage-report/')
 @parent_required
 def usage_report():
-    kids=children(session['user_id']);cid=int(request.args.get('child_id') or (kids[0]['user_id'] if kids else 0))
+    kids=children(session['user_id']);cid=child_id_or_400(request.args,kids)
     if not owns(session['user_id'],cid):return ('Forbidden',403)
     return render_template('usage_report.html',rows=fetch_all('SELECT usage_date,SUM(duration_minutes) total_minutes FROM child_usage_logs WHERE child_id=%s GROUP BY usage_date ORDER BY usage_date DESC LIMIT 7',(cid,)),child_id=cid)
 
 @parent_bp.route('/parent/behavior/')
 @parent_required
 def behavior():
-    kids=children(session['user_id']);cid=int(request.args.get('child_id') or (kids[0]['user_id'] if kids else 0))
+    kids=children(session['user_id']);cid=child_id_or_400(request.args,kids)
     if not owns(session['user_id'],cid):return ('Forbidden',403)
     summary=behavior_summary(cid)
     child=fetch_one('SELECT full_name FROM users WHERE user_id=%s',(cid,)) or {'full_name':'Child'}
@@ -446,7 +456,7 @@ def behavior():
 @parent_bp.route('/parent/activity/')
 @parent_required
 def activity():
-    kids=children(session['user_id']);cid=int(request.args.get('child_id') or (kids[0]['user_id'] if kids else 0))
+    kids=children(session['user_id']);cid=child_id_or_400(request.args,kids)
     if not owns(session['user_id'],cid):return ('Forbidden',403)
     # Same liked snapshot the mobile ParentActivityScreen shows (saves excluded:
     # saved content is private to the child); lazy import keeps the web
@@ -468,7 +478,7 @@ def save_approval_alias():return content_approval()
 @parent_bp.route('/parent/child-connections/')
 @parent_required
 def child_connections():
-    kids=children(session['user_id']);cid=int(request.args.get('child_id') or (kids[0]['user_id'] if kids else 0))
+    kids=children(session['user_id']);cid=child_id_or_400(request.args,kids)
     if not owns(session['user_id'],cid):return ('Forbidden',403)
     return render_template('child_connections.html',followers=fetch_all('SELECT u.full_name FROM followers f JOIN users u ON u.user_id=f.child_id WHERE f.following_child_id=%s AND f.approved=TRUE',(cid,)),following=fetch_all('SELECT u.full_name FROM followers f JOIN users u ON u.user_id=f.following_child_id WHERE f.child_id=%s AND f.approved=TRUE',(cid,)),pending=pending_follows(session['user_id']))
 @parent_bp.route('/parent/approve-follow/',methods=['POST'])
@@ -498,7 +508,7 @@ def parent_settings():
         return render_template('parent_settings.html', children=[], child=None, error='No children linked to this parent account.')
     
     try:
-        cid = int(request.values.get('child_id') or kids[0]['user_id'])
+        cid = child_id_or_400(request.values,kids)
     except (TypeError, ValueError):
         cid = kids[0]['user_id']
         

@@ -5,15 +5,39 @@ from database.connection import fetch_one,fetch_all,execute,get_db_connection
 from services.demo_accounts import is_demo_unlimited
 
 
-def _log_session(row,end_at):
-    mins=max(0,int((end_at-row['started_at']).total_seconds()/60))
-    execute('INSERT INTO child_usage_logs(child_id,usage_date,login_time,logout_time,duration_minutes) VALUES(%s,%s,%s,%s,%s)',(row['child_id'],row['started_at'].date(),row['started_at'],end_at,mins))
+def _end_and_log(session_id, end_at):
+    """Close one open session and write its usage log in one transaction.
+
+    The UPDATE only matches a still-open row, so a concurrent close cannot
+    log the same minutes twice. Returns True if this call closed the session.
+    """
+    conn=get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                'UPDATE child_usage_sessions SET ended_at=%s WHERE usage_session_id=%s AND ended_at IS NULL RETURNING *',
+                (end_at,session_id),
+            )
+            row=cur.fetchone()
+            if row:
+                mins=max(0,int((end_at-row['started_at']).total_seconds()/60))
+                cur.execute(
+                    'INSERT INTO child_usage_logs(child_id,usage_date,login_time,logout_time,duration_minutes) VALUES(%s,%s,%s,%s,%s)',
+                    (row['child_id'],row['started_at'].date(),row['started_at'],end_at,mins),
+                )
+        conn.commit()
+        return bool(row)
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def _finalize_open(child_id):
     rows=fetch_all('SELECT * FROM child_usage_sessions WHERE child_id=%s AND ended_at IS NULL',(child_id,))
     for row in rows:
-        end_at=row['last_seen_at'] or row['started_at'];execute('UPDATE child_usage_sessions SET ended_at=%s WHERE usage_session_id=%s',(end_at,row['usage_session_id'],));_log_session(row,end_at)
+        end_at=row['last_seen_at'] or row['started_at'];_end_and_log(row['usage_session_id'],end_at)
 
 
 def start_session(child_id):
@@ -75,7 +99,27 @@ def heartbeat(session_key):
     if not row:return None
     now=row['db_now']
     if row['started_at'].date()<now.date():
-        midnight=datetime.combine(now.date(),time.min);_log_session(row,midnight);execute('UPDATE child_usage_sessions SET started_at=%s,last_seen_at=%s WHERE usage_session_id=%s',(midnight,now,row['usage_session_id']))
+        midnight=datetime.combine(now.date(),time.min)
+        conn=get_db_connection()
+        try:
+            with conn.cursor() as cur:
+                # Guard on the old started_at so a concurrent rollover/close logs the span once.
+                cur.execute(
+                    'UPDATE child_usage_sessions SET started_at=%s,last_seen_at=%s WHERE usage_session_id=%s AND ended_at IS NULL AND started_at=%s',
+                    (midnight,now,row['usage_session_id'],row['started_at']),
+                )
+                if cur.rowcount:
+                    mins=max(0,int((midnight-row['started_at']).total_seconds()/60))
+                    cur.execute(
+                        'INSERT INTO child_usage_logs(child_id,usage_date,login_time,logout_time,duration_minutes) VALUES(%s,%s,%s,%s,%s)',
+                        (row['child_id'],row['started_at'].date(),row['started_at'],midnight,mins),
+                    )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
         return True
     last=row.get('last_seen_at')
     if last is not None and 0<=(now-last).total_seconds()<HEARTBEAT_WRITE_INTERVAL_SECONDS:
@@ -87,7 +131,7 @@ def heartbeat(session_key):
 def close_session(session_key):
     heartbeat(session_key);row=fetch_one('SELECT * FROM child_usage_sessions WHERE session_key=%s AND ended_at IS NULL',(session_key,))
     if not row:return
-    end_at=row['last_seen_at'];execute('UPDATE child_usage_sessions SET ended_at=%s WHERE usage_session_id=%s',(end_at,row['usage_session_id'],));_log_session(row,end_at)
+    end_at=row['last_seen_at'] or row['started_at'];_end_and_log(row['usage_session_id'],end_at)
 
 
 def seconds_today(child_id):
