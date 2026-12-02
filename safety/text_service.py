@@ -274,6 +274,12 @@ def _optional_hf_scores(text):
     return {'toxicity':harmful,'sexual':sexual,'labels':details}
 
 
+_EMOJI_RE=re.compile('[🀀-🫿☀-➿⬀-⯿️‍⃣]+')
+def _strip_emoji(text:str)->str:
+    """Emoji push the ML toxicity score up on short harmless text, so score the words only."""
+    cleaned=re.sub(r'\s+',' ',_EMOJI_RE.sub(' ',text or '')).strip()
+    return cleaned or 'ok'
+
 def check_text(text:str):
     from .remote_client import enabled,moderate_text
     text=(text or '').strip()
@@ -292,7 +298,7 @@ def check_text(text:str):
             )
             if modal_text_cpu_enabled():
                 try:
-                    cpu=normalize_signals(moderate_text_cpu(text),category='TEXT')
+                    cpu=normalize_signals(moderate_text_cpu(_strip_emoji(text)),category='TEXT')
                     cpu['adult_score']=max(float(cpu.get('adult_score',0)),adult)
                     cpu['sexual_score']=max(float(cpu.get('sexual_score',0)),adult)
                     cpu['toxicity_score']=max(float(cpu.get('toxicity_score',0)),profanity,bullying,severe,self_harm,dangerous_challenge,grooming)
@@ -339,7 +345,7 @@ def check_text(text:str):
 
     if enabled():
         try:
-            remote=normalize_signals(moderate_text(text),category='TEXT')
+            remote=normalize_signals(moderate_text(_strip_emoji(text)),category='TEXT')
             remote['adult_score']=max(float(remote.get('adult_score',0)),adult)
             remote['sexual_score']=max(float(remote.get('sexual_score',0)),adult)
             remote['toxicity_score']=max(float(remote.get('toxicity_score',0)),profanity,bullying,severe,self_harm,dangerous_challenge,grooming)

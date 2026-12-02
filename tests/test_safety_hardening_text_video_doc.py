@@ -122,3 +122,10 @@ def test_adult_terms_still_match_inside_longer_words():
     for phrase in ("watch pornhub", "my pornstar"):
         assert check_text_deterministic(phrase)["adult_score"] == 1.0, phrase
     assert check_text_deterministic("come closer please").get("toxicity_score", 0) == 0
+
+
+def test_strip_emoji_keeps_words_and_never_returns_empty():
+    from safety.text_service import _strip_emoji
+    assert _strip_emoji('hi 😀 friend') == 'hi friend'
+    assert _strip_emoji('😀') == 'ok'
+    assert _strip_emoji('happy birthday 🎂🎉') == 'happy birthday'

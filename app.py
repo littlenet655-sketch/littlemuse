@@ -109,6 +109,18 @@ def create_app():
         return None
 
     @app.before_request
+    def reject_nul_bytes():
+        """Postgres cannot store NUL characters; reject them early with a 400, not a 500."""
+        try:
+            for source in (request.args, request.form):
+                for value in source.values():
+                    if '\x00' in value:
+                        return ('Bad request', 400)
+        except Exception:
+            return None
+        return None
+
+    @app.before_request
     def signup_preflight():
         """Give deterministic, human-friendly duplicate errors before DB constraints fire."""
         if request.method != 'POST':
