@@ -135,6 +135,8 @@ def send_text(child_id):
         return jsonify(blocked=True,error="This message can't be sent for safety.",reason=d.reason),400
     cid=conversation(session['user_id'],child_id)
     if not cid:return jsonify(error='approved connection required'),403
+    peer_row=fetch_one('SELECT account_status FROM users WHERE user_id=%s',(child_id,))
+    if not peer_row or peer_row.get('account_status')!='ACTIVE':return jsonify(error='this friend is not available right now'),403
     final_decision=d
     high_risk_triggers = ('secret',"don't tell","dont tell",'meet','photo','pic','picture','selfie','wear','wearing','private','snap','insta','telegram','phone','number','address','alone')
     recent = fetch_all("SELECT sender_child_id, message_text FROM child_messages WHERE conversation_id=%s ORDER BY sent_at DESC LIMIT 20", (cid,))
