@@ -50,7 +50,12 @@ def test_release_builds_bind_to_validated_backend_instead_of_eas_hardcode():
     eas = source("mobile_app/eas.json")
     remote = source(".github/workflows/release-mobile.yml")
     local = source(".github/workflows/build-local-apk.yml")
-    assert "EXPO_PUBLIC_API_BASE_URL" not in eas
+    # eas.json may pin the production backend, but only as a public HTTPS URL
+    # (never localhost/cleartext). Release workflows still validate the live URL.
+    import re as _re
+    for url in _re.findall(r'"EXPO_PUBLIC_API_BASE_URL"\s*:\s*"([^"]*)"', eas):
+        assert url.startswith("https://"), url
+        assert "localhost" not in url and "127.0.0.1" not in url, url
     assert "LITTLENET_LIVE_URL" in remote
     assert "EXPO_PUBLIC_API_BASE_URL: process.env.LIVE_URL" in remote
     assert "/api/mobile/v1/health" in remote

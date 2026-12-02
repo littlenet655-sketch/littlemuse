@@ -8,3 +8,6 @@ ae431f6444e91b6a8788120848d30e63511262c0:mobile_flutter/test/face_biometrics_tes
 18066cc3f89bd3a29ac337a183c1a052c34ad5a9:tests/test_smtp_readiness.py:generic-api-key:132
 # Environment-variable names in the test isolation tuple; not a credential value.
 65a8fc74aa8751eb8a7c9436b141f7c14e97a1c5:tests/conftest.py:generic-api-key:23
+# Code, not credentials: `reset_token=reset_token` is a keyword argument (commit 8c2972b). Approved by the owner.
+8c2972b980196e2418db3fb5b744e18e838b4834:modal_web.py:generic-api-key:271
+8c2972b980196e2418db3fb5b744e18e838b4834:tests/test_neon_quota_optimizations.py:generic-api-key:61

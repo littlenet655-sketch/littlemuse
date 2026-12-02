@@ -330,13 +330,38 @@ def create_app():
             session['_avatar'] = avatar
         activity_count = 0
         if uid and session.get('role') == 'CHILD':
-            try:
-                pending_reqs = fetch_one('SELECT COUNT(*) n FROM followers WHERE following_child_id=%s AND approved=FALSE', (uid,))
-                unread_notifs = fetch_one('SELECT COUNT(*) n FROM notifications WHERE user_id=%s AND is_read=FALSE', (uid,))
-                activity_count = int((pending_reqs or {}).get('n', 0)) + int((unread_notifs or {}).get('n', 0))
-            except Exception:
-                activity_count = 0
+            # Nav badge: 2 COUNT queries per page render is a Neon-quota drain.
+            # Cache the total in the signed session cookie for 30 seconds.
+            import time as _t
+            cached = session.get('_act')
+            if isinstance(cached, (list, tuple)) and len(cached) == 2 and _t.time() - float(cached[1]) < 30:
+                activity_count = int(cached[0])
+            else:
+                try:
+                    row = fetch_one(
+                        'SELECT (SELECT COUNT(*) FROM followers WHERE following_child_id=%s AND approved=FALSE)'
+                        ' + (SELECT COUNT(*) FROM notifications WHERE user_id=%s AND is_read=FALSE) AS n',
+                        (uid, uid))
+                    activity_count = int((row or {}).get('n', 0))
+                    session['_act'] = [activity_count, _t.time()]
+                except Exception:
+                    activity_count = 0
         return {'t':lambda key:tr(lang,key),'ui_language':lang,'ui_languages':LANGUAGES,'child_controls':ctrls,'child_effective_categories':effective_categories(uid) if uid and session.get('role')=='CHILD' else [],'nav_avatar':avatar,'unread_activity_count':activity_count}
+
+    from database.connection import PoolExhaustedError, DatabaseQuotaError, quota_breaker_state
+
+    @app.errorhandler(PoolExhaustedError)
+    def database_unavailable(e):
+        """Quota/pool exhaustion is a temporary 503 with Retry-After, never a 500 crash."""
+        retry = max(5, int(quota_breaker_state().get('retry_after_seconds') or 30))
+        app.logger.warning('database unavailable: %s', type(e).__name__)
+        if request.path.startswith('/api/') or 'application/json' in request.headers.get('Accept', ''):
+            resp = jsonify(error='service_temporarily_unavailable', retry_after=retry)
+        else:
+            resp = app.make_response(('LittleNet is taking a short break. Please try again in a minute.', 503))
+        resp.status_code = 503
+        resp.headers['Retry-After'] = str(retry)
+        return resp
 
     @app.errorhandler(413)
     def too_large(_):return jsonify(error='upload too large'),413

@@ -1,0 +1,48 @@
+name: Nightly database backup
+
+# Free-tier safety net: Neon free keeps only ~6 hours of history, so a bad
+# migration or an over-quota project can lose data. This job dumps the
+# database to the existing Cloudflare R2 bucket once a day (free tier) and
+# keeps the last 14 dumps. Required repository secrets:
+#   BACKUP_DATABASE_URL  direct (non-pooled) Neon URL, sslmode=require
+#   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET
+on:
+  schedule:
+    - cron: "30 20 * * *"   # 02:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install PostgreSQL 18 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-18
+      - name: Dump and upload
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          test -n "$BACKUP_DATABASE_URL" || { echo "BACKUP_DATABASE_URL secret missing"; exit 1; }
+          stamp=$(date -u +%Y%m%dT%H%M%SZ)
+          file="littlenet-$stamp.dump"
+          /usr/lib/postgresql/18/bin/pg_dump --format=custom --no-owner --no-privileges "$BACKUP_DATABASE_URL" -f "$file"
+          test "$(stat -c%s "$file")" -gt 10000   # refuse an empty dump
+          aws s3 cp "$file" "s3://$R2_BUCKET/db-backups/$file" --endpoint-url "$R2_ENDPOINT"
+          # keep the newest 14
+          aws s3 ls "s3://$R2_BUCKET/db-backups/" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' | sort | head -n -14 | while read -r old; do
+            [ -n "$old" ] && aws s3 rm "s3://$R2_BUCKET/db-backups/$old" --endpoint-url "$R2_ENDPOINT"
+          done
