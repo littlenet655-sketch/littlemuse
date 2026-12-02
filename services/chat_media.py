@@ -158,7 +158,7 @@ def reconcile_abandoned_chat_upload_sessions(limit: int = 50) -> dict:
     rows = fetch_all(
         """SELECT upload_id,child_id,object_key,status
            FROM chat_upload_sessions
-           WHERE status IN ('PENDING','EXPIRED')
+           WHERE (status='PENDING' OR (status='EXPIRED' AND consumed_at IS NULL))
              AND expires_at < NOW()
            ORDER BY expires_at ASC
            LIMIT %s""",

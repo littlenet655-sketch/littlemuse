@@ -505,11 +505,14 @@
     }, 150);
   }
 
+  // Any form submit or write request makes cached pages stale.
+  document.addEventListener('submit', () => pageCache.clear(), true);
+
   async function fetchPage(url) {
     const cleanUrl = url.split('#')[0];
     if (pageCache.has(cleanUrl)) {
       const entry = pageCache.get(cleanUrl);
-      if (Date.now() - entry.time < 120000) {
+      if (Date.now() - entry.time < 15000) {
         return entry.html;
       }
     }
@@ -539,6 +542,12 @@
       const newPage = doc.querySelector('main.page');
       const curPage = document.querySelector('main.page');
       if (!newPage || !curPage) {
+        window.location.href = url;
+        return true;
+      }
+      // Scripts inside swapped HTML never run, so pages that ship their own
+      // script (chat, discover, learning, reels...) need a normal navigation.
+      if (newPage.querySelector('script')) {
         window.location.href = url;
         return true;
       }

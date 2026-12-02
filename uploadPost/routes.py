@@ -202,6 +202,7 @@ def post_detail(post_id):
 def delete_post(post_id):
     p=fetch_one('SELECT * FROM posts WHERE post_id=%s AND child_id=%s',(post_id,session['user_id']))
     if not p:return jsonify(error='not found'),404
+    if p.get('moderation_status') in ('REVIEW','BLOCKED'):return jsonify(error='This post is waiting for a parent to review it and cannot be deleted yet.'),409
     execute('INSERT INTO deleted_posts(original_post_id,child_id,media_type,media_path,caption,content_category) VALUES(%s,%s,%s,%s,%s,%s)',(p['post_id'],p['child_id'],p['media_type'],p.get('media_path'),p.get('caption'),p.get('content_category')))
     execute('DELETE FROM posts WHERE post_id=%s',(post_id,));_unlink(p.get('media_path'));_unlink(p.get('story_music_path'));return jsonify(ok=True)
 

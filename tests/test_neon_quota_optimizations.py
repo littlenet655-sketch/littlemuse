@@ -42,13 +42,13 @@ def test_neon_cron_cadence_and_pool_limits():
     modal = _source("modal_web.py")
     sweep = _decorator_source("modal_web.py", "password_reset_email_sweep")
     recovery = _decorator_source("modal_web.py", "recovery_sweep")
-    assert 'schedule=modal.Cron("0 * * * *")' in sweep
-    assert 'schedule=modal.Cron("*/30 * * * *")' in recovery
+    assert 'schedule=modal.Cron("15 */6 * * *")' in sweep
+    assert 'schedule=modal.Cron("0 */2 * * *")' in recovery
     assert 'schedule=modal.Cron("* * * * *")' not in modal
     assert 'schedule=modal.Cron("*/10 * * * *")' not in modal
     assert '"DB_POOL_MIN_CONNECTIONS": os.getenv("DB_POOL_MIN_CONNECTIONS", "1")' in modal
     assert '"DB_POOL_MAX_CONNECTIONS": os.getenv("DB_POOL_MAX_CONNECTIONS", "8")' in modal
-    assert "every 30 minutes" in _source("services/recovery.py")
+    assert "every 2 hours" in _source("services/recovery.py")
 
 
 def test_immediate_otp_worker_retains_retry_and_expiry_guards():

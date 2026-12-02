@@ -194,23 +194,32 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
   // the server stays authoritative and polling never clobbers the list.
   useEffect(() => {
     if (!session || !peerId || !focused || !foreground || !online || loading) return;
-    const timer = setInterval(() => {
-      void (async () => {
-        try {
-          // after_id=0 is valid: the server returns everything newer, so an
-          // empty chat still picks up the peer's first message live.
-          const maxId = messagesRef.current.reduce((m, x) => Math.max(m, x.child_message_id), 0);
-          const res = await fetchChatUpdates(session.token, peerId, maxId);
-          if (res.messages?.length) {
-            setMessages((prev) => dedupeChat([...prev, ...res.messages]));
-          }
-          setPeerTyping(!!res.peer_typing);
-        } catch {
-          // Silent: transient poll failures must not disturb the chat.
+    // Chained timeout: never overlaps a slow request, backs off 4s -> 8s -> 15s
+    // while nothing is new so an idle open chat does not keep the backend awake.
+    let cancelled = false;
+    let idle = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      try {
+        // after_id=0 is valid: the server returns everything newer, so an
+        // empty chat still picks up the peer's first message live.
+        const maxId = messagesRef.current.reduce((m, x) => Math.max(m, x.child_message_id), 0);
+        const res = await fetchChatUpdates(session.token, peerId, maxId);
+        if (cancelled) return;
+        if (res.messages?.length) {
+          idle = 0;
+          setMessages((prev) => dedupeChat([...prev, ...res.messages]));
+        } else {
+          idle += 1;
         }
-      })();
-    }, 4000);
-    return () => clearInterval(timer);
+        setPeerTyping(!!res.peer_typing);
+      } catch {
+        idle += 1; // Silent: transient poll failures must not disturb the chat.
+      }
+      if (!cancelled) timer = setTimeout(tick, idle < 5 ? 4000 : idle < 15 ? 8000 : 15000);
+    };
+    timer = setTimeout(tick, 4000);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [session, peerId, focused, foreground, online, loading]);
 
   // Typing heartbeat: throttled, fire-and-forget. The server owns the TTL.

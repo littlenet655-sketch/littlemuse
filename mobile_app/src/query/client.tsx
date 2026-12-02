@@ -8,7 +8,8 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       // No aggressive polling: screens opt into bounded refetch explicitly.
-      retry: 1,
+      // The API client already retries GETs; a second layer multiplied cold-start traffic.
+      retry: 0,
       staleTime: 120_000,
       gcTime: 5 * 60_000,
       refetchOnWindowFocus: 'always',

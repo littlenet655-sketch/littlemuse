@@ -94,6 +94,18 @@ export function PostDetailScreen({ route, navigation }: ChildScreenProps<'PostDe
       </Screen>
     );
   }
+  if (!post && error) {
+    return (
+      <Screen>
+        <EmptyState
+          title="Post unavailable"
+          body="This post may have been removed or is not available right now."
+        />
+        <Button label="Try again" variant="secondary" onPress={() => { setError(null); void load(); }} />
+        <Button label="Back" variant="secondary" onPress={() => nav.goBack()} />
+      </Screen>
+    );
+  }
   if (!post) return <Screen><LoadingState message="Loading post…" /></Screen>;
   if (hidden) return <Screen><Notice tone="ok" message="This post is hidden on this device." /><Button label="Back to post" variant="secondary" onPress={() => setHidden(false)} /></Screen>;
 

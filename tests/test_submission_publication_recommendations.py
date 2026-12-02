@@ -31,7 +31,7 @@ def test_allow_refresh_invalidates_feed_and_reel_sessions(monkeypatch):
     assert publication_lifecycle.refresh_publication_visibility(42, 9, is_reel=True)
     assert "DELETE FROM feed_session_items" in calls[0][0]
     assert "DELETE FROM feed_sessions" in calls[1][0]
-    assert calls[1][1] == (True,)
+    assert calls[1][1] == (True, 9, 9, 9, 9)
 
 
 def test_review_is_creator_private_and_block_has_no_public_visibility_predicate():

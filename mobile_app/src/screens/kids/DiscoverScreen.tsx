@@ -216,7 +216,7 @@ export function DiscoverScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
   // Reels tab: the discover endpoint only returns non-reel posts when there
   // is no search query, so the tab was blank on the default Explore view.
   // Pull the real reels feed (server-enforced ALLOWED + is_safe) instead.
-  const reelsKey = useMemo(() => [...kidsKeys.reels, 'discover-tab', token], [token]);
+  const reelsKey = useMemo(() => ['kids', 'discover-reels', token], [token]);
   const reelsQuery = useQuery({
     queryKey: reelsKey,
     enabled: Boolean(session) && kind === 'Reels',

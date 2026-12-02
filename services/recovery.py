@@ -1,6 +1,6 @@
 """Scheduled recovery sweep: stale media jobs + abandoned upload sessions.
 
-Runs every 30 minutes from Modal (``modal_web.recovery_sweep``) and remains
+Runs every 2 hours from Modal (``modal_web.recovery_sweep``) and remains
 available manually via ``POST /api/mobile/v2/maintenance/reap-stale-jobs``.
 
 Without a schedule, stuck PROCESSING media jobs and abandoned direct-to-R2
@@ -42,4 +42,31 @@ def run_recovery_sweep(stale_job_seconds: int = 300) -> dict[str, Any]:
             "error": f"{type(exc).__name__}: {exc}",
         }
 
+    try:
+        results["retention"] = prune_old_rows()
+    except Exception as exc:
+        results["retention"] = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
     return results
+
+
+# Keeps the Neon free tier (0.5 GB) from filling with expired helper rows.
+_RETENTION_SQL = (
+    ("feed_sessions", "DELETE FROM feed_sessions WHERE session_id IN (SELECT session_id FROM feed_sessions WHERE expires_at < NOW() - INTERVAL '2 days' LIMIT 2000)"),
+    ("content_impressions", "DELETE FROM content_impressions WHERE ctid IN (SELECT ctid FROM content_impressions WHERE shown_at < NOW() - INTERVAL '30 days' LIMIT 5000)"),
+    ("recommendation_signals", "DELETE FROM recommendation_signals WHERE ctid IN (SELECT ctid FROM recommendation_signals WHERE created_at < NOW() - INTERVAL '60 days' LIMIT 5000)"),
+    ("moderation_signal_cache", "DELETE FROM moderation_signal_cache WHERE ctid IN (SELECT ctid FROM moderation_signal_cache WHERE created_at < NOW() - INTERVAL '90 days' LIMIT 5000)"),
+)
+
+
+def prune_old_rows() -> dict[str, Any]:
+    """Delete expired rows in small batches; each table is independent."""
+    from database.connection import execute_count as execute
+
+    out: dict[str, Any] = {}
+    for name, sql in _RETENTION_SQL:
+        try:
+            out[name] = execute(sql)
+        except Exception as exc:
+            out[name] = f"error: {type(exc).__name__}"
+    return out
