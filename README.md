@@ -30,6 +30,43 @@ The top-level requirements.txt is retained for compatibility, but the pinned spl
 - requirements-safety.txt
 - requirements-ai.txt
 
+### Project at a glance
+
+Numbers below were counted from the repository on 2026-12-02 (`git ls-files`, `pytest --collect-only`).
+
+| Item | Count |
+| --- | --- |
+| Python source (tracked `*.py`) | about 54,000 lines |
+| Mobile app source (`mobile_app/src`) | about 25,000 lines |
+| Flask routes (`@...route(`) | 297 |
+| Database tables (production) | 62 |
+| dbmate migration files (`db/migrations`) | 48 |
+| Automated backend tests | 967 collected, in 129 test files |
+| GitHub Actions workflows | 11 |
+
+Test status: the full suite needs a local PostgreSQL on port 5433. Without it, 808 tests pass and the database-backed tests fail with "connection refused" (83 failed, 26 errors, all in that group). The CI jobs (secret scan, python security, source audit, role e2e, mobile validation) pass on `main`.
+
+### Free-tier operating numbers
+
+| Item | Value |
+| --- | --- |
+| Background jobs | recovery sweep every 2 h; password-reset email sweep every 6 h |
+| Rate limits | 300 requests/hour per client by default; 30/minute on polled routes; 60/minute on sending chat messages |
+| Data kept | feed sessions 2 days, content impressions 30 days, recommendation signals 60 days, moderation cache 90 days |
+| Backups | nightly at 02:00 IST, last 14 kept in R2 `db-backups/` |
+| Cold start after idle | web about 5 s; AI moderation about 24–31 s on the first request (run `tools/demo_warm.sh` before a demo) |
+| Chat polling | every 4 s, backing off to 8 s and 15 s; stops when the chat is closed |
+
+### Beta-tester pass (2026-12-02)
+
+Four scripted test personalities (speedrunner, chaos tester, careful parent, curious kid) ran against a local copy with demo accounts. Findings and fixes:
+
+| Finding | Fix |
+| --- | --- |
+| A null character in a search box returned HTTP 500 | Requests with NUL bytes now get HTTP 400 |
+| Short harmless chats with emoji scored high on toxicity (for example "hi 😀" 0.47) | Emoji are removed before the AI model scores the text; the word-list rules still read the original text |
+| Messages to a suspended friend were accepted | Chat now returns 403 unless the friend's account is ACTIVE |
+
 ---
 
 ## 2. Architecture
