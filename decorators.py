@@ -20,6 +20,20 @@ def _inactive(role):
     return redirect(f'/login/?mode={mode}&error=This+account+is+inactive+or+suspended')
 
 
+def _session_stale(user):
+    """True when the cookie session predates a password reset / forced logout.
+
+    Sessions created before session_version was stored have no value and skip
+    the check until the next login.
+    """
+    stored=session.get('session_version')
+    if stored is None:return False
+    try:
+        return int(stored)!=int(user.get('session_version') or 1)
+    except (TypeError,ValueError):
+        return True
+
+
 def login_required(fn):
     @wraps(fn)
     def inner(*a,**kw):
@@ -27,8 +41,8 @@ def login_required(fn):
         if not uid:return _deny()
         role=session.get('role')
         if role in {'CHILD','PARENT','ADMIN'}:
-            user=fetch_one('SELECT account_status,role FROM users WHERE user_id=%s',(uid,))
-            if not user or user.get('role')!=role or user.get('account_status')!='ACTIVE':
+            user=fetch_one('SELECT account_status,role,session_version FROM users WHERE user_id=%s',(uid,))
+            if not user or user.get('role')!=role or user.get('account_status')!='ACTIVE' or _session_stale(user):
                 return _inactive(role)
         return fn(*a,**kw)
     return inner
@@ -47,8 +61,8 @@ def role_required(role):
             # CHILD/PARENT/ADMIN surface below rechecks account_status live.
             technical_heartbeat=(role=='CHILD' and request.path=='/api/usage/heartbeat/')
             if not technical_heartbeat:
-                user=fetch_one('SELECT account_status,role FROM users WHERE user_id=%s',(uid,))
-                if not user or user.get('role')!=role or user.get('account_status')!='ACTIVE':
+                user=fetch_one('SELECT account_status,role,session_version FROM users WHERE user_id=%s',(uid,))
+                if not user or user.get('role')!=role or user.get('account_status')!='ACTIVE' or _session_stale(user):
                     return _inactive(role)
 
             if role=='CHILD':

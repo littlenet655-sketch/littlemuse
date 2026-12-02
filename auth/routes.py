@@ -30,6 +30,7 @@ def _set_session(user, method='PASSWORD'):
     session['role'] = user['role']
     session['full_name'] = user['full_name']
     session['mode'] = 'KIDS' if user['role'] == 'CHILD' else 'PARENT'
+    session['session_version'] = int(user.get('session_version') or 1)
     execute('INSERT INTO login_activity(user_id,login_method,success) VALUES(%s,%s,TRUE)', (user['user_id'], method))
     if user['role'] == 'CHILD':
         us = start_session(user['user_id'])
@@ -160,8 +161,15 @@ def _render_token_verified_result(token, child_data, result):
             button_url='/login/', button_text='Go to Login'
         ), 400
     parent_row = fetch_one('SELECT * FROM users WHERE user_id=%s', (result['parent_id'],))
-    if parent_row and parent_row.get('account_status') == 'ACTIVE':
-        _set_session(parent_row)
+    if result.get('already_active') or not (parent_row and parent_row.get('account_status') == 'ACTIVE'):
+        # A token alone never signs in an existing ACTIVE parent. They must
+        # log in with their password, then approve the child.
+        return render_template(
+            'approval_success.html', is_verified=True, title='Verified - Please Log In',
+            message='Your guardian verification is complete. Please log in to your parent account to review and approve the child account.',
+            button_url=f"/login/?mode=parent&next=/parent/approve-child/{result['approval_token']}/", button_text='Log In'
+        )
+    _set_session(parent_row)
 
     if result.get('auto_approved'):
         return render_template(
@@ -204,6 +212,7 @@ def verify_parent(token):
             # Already-verified parent account: complete verification directly.
             form = dict(request.form)
             result = process_parent_verification(token, form)
+            result['already_active'] = True
             if not result.get('success'):
                 return render_template('parent_verify.html', child=child_data, parent_exists=parent_exists, error=result.get('error')), 400
             return _render_token_verified_result(token, child_data, result)
