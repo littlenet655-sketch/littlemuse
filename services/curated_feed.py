@@ -246,6 +246,13 @@ def fetch_curated_candidates(child_id: int, surface: str = "FEED", limit: int = 
     return hydrate_curated_engagement(child_id, [normalize_curated_item(r) for r in rows])
 
 
+def _reel_shuffle_seed(child_id: int) -> str:
+    """Per-child, per-day seed so the 60 reel candidates are a varied sample, not just the newest 60."""
+    import datetime
+
+    return f"{int(child_id)}:{datetime.date.today().isoformat()}"
+
+
 def fetch_social_candidates(child_id: int, surface: str = "FEED", limit: int = 60) -> list[dict[str, Any]]:
     """Retrieve safe social posts using only fixed parameterized SQL."""
     cats = effective_categories(child_id)
@@ -293,9 +300,9 @@ def fetch_social_candidates(child_id: int, surface: str = "FEED", limit: int = 6
                    SELECT blocked_id FROM blocked_users WHERE blocker_id = %s
                    UNION SELECT blocker_id FROM blocked_users WHERE blocked_id = %s
                    UNION SELECT muted_id FROM muted_users WHERE muter_id = %s)
-               ORDER BY p.created_at DESC
+               ORDER BY md5(p.post_id::text || %s)
                LIMIT %s""",
-             (child_id, child_id, allow_local_media, cats, age_grp, age_grp, child_id, child_id, child_id, child_id, query_limit),
+             (child_id, child_id, allow_local_media, cats, age_grp, age_grp, child_id, child_id, child_id, child_id, _reel_shuffle_seed(child_id), query_limit),
         )
         normalized=[normalize_social_item(r) for r in rows]
         return [item for item in normalized if _social_media_renderable(item)][:limit]
