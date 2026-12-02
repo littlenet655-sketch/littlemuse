@@ -12,7 +12,7 @@ export const queryClient = new QueryClient({
       retry: 0,
       staleTime: 120_000,
       gcTime: 5 * 60_000,
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: 'always',
       refetchOnReconnect: true,
     },
     mutations: {
