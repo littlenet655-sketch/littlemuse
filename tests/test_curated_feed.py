@@ -770,3 +770,33 @@ def test_social_reel_local_media_parameter_alignment(monkeypatch):
     assert captured["params"][3] == ["Nature & Animals"]
     assert captured["params"][4] == "9-11"
 
+
+def test_social_feed_and_reels_include_own_uploads_and_shuffle_per_call(monkeypatch):
+    """Own uploaded images/reels appear in Feed and Reels and shuffle per call."""
+    import services.curated_feed as cf
+    from services import object_storage
+
+    monkeypatch.setattr(cf, "effective_categories", lambda _cid: ["Science & Gardening"])
+    monkeypatch.setattr(cf, "_age_group", lambda _cid: "9-11")
+    monkeypatch.setattr(object_storage, "enabled", lambda: True)
+
+    seen_calls = []
+
+    def fake_fetch_all(sql, params):
+        seen_calls.append((sql, params))
+        return []
+
+    monkeypatch.setattr(cf, "fetch_all", fake_fetch_all)
+
+    cf.fetch_social_candidates(7, "FEED", limit=10)
+    cf.fetch_social_candidates(7, "FEED", limit=10)
+    cf.fetch_social_candidates(7, "REELS", limit=10)
+
+    assert len(seen_calls) == 3
+    for sql, _ in seen_calls:
+        assert "p.child_id <>" not in sql
+        assert "ORDER BY md5(p.post_id::text || %s)" in sql
+    # Fresh per-call seed ensures each refresh samples a new shuffle order.
+    assert seen_calls[0][1][-2] != seen_calls[1][1][-2]
+
+

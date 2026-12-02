@@ -320,7 +320,7 @@ def _composite_rank_score(
     )
 
 
-def rank_candidates(cid: int, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def rank_candidates(cid: int, rows: list[dict[str, Any]], shuffle: bool = False) -> list[dict[str, Any]]:
     if not rows:
         return []
     rows = _safe_rank_candidates(cid, rows)
@@ -352,10 +352,13 @@ def rank_candidates(cid: int, rows: list[dict[str, Any]]) -> list[dict[str, Any]
         # Personalization is not a safety gate. Safe deterministic ranking remains available.
         ai_scores = {}
 
+    import random
+    jitter = {id(p): random.uniform(-1.5, 1.5) for p in rows} if shuffle else {}
+
     return sorted(
         rows,
         key=lambda p: (
-            _composite_rank_score(p, terms, feedback, category_affinities, ai_scores),
+            _composite_rank_score(p, terms, feedback, category_affinities, ai_scores) + jitter.get(id(p), 0.0),
             p.get("ranking_metadata", {}).get("created_at") or p.get("created_at") or "",
         ),
         reverse=True,

@@ -247,10 +247,10 @@ def fetch_curated_candidates(child_id: int, surface: str = "FEED", limit: int = 
 
 
 def _reel_shuffle_seed(child_id: int) -> str:
-    """Per-child, per-day seed so the 60 reel candidates are a varied sample, not just the newest 60."""
-    import datetime
+    """Per-child, per-call seed so feed and reel candidates shuffle on every refresh."""
+    import uuid
 
-    return f"{int(child_id)}:{datetime.date.today().isoformat()}"
+    return f"{int(child_id)}:{uuid.uuid4().hex}"
 
 
 def fetch_social_candidates(child_id: int, surface: str = "FEED", limit: int = 60) -> list[dict[str, Any]]:
@@ -295,14 +295,13 @@ def fetch_social_candidates(child_id: int, surface: str = "FEED", limit: int = 6
                  )
                  AND p.content_category = ANY(%s)
                  AND (%s IS NULL OR p.audience_age_group = 'ALL' OR p.audience_age_group = %s)
-                 AND p.child_id <> %s
                  AND p.child_id NOT IN (
                    SELECT blocked_id FROM blocked_users WHERE blocker_id = %s
                    UNION SELECT blocker_id FROM blocked_users WHERE blocked_id = %s
                    UNION SELECT muted_id FROM muted_users WHERE muter_id = %s)
                ORDER BY md5(p.post_id::text || %s)
                LIMIT %s""",
-             (child_id, child_id, allow_local_media, cats, age_grp, age_grp, child_id, child_id, child_id, child_id, _reel_shuffle_seed(child_id), query_limit),
+             (child_id, child_id, allow_local_media, cats, age_grp, age_grp, child_id, child_id, child_id, _reel_shuffle_seed(child_id), query_limit),
         )
         normalized=[normalize_social_item(r) for r in rows]
         return [item for item in normalized if _social_media_renderable(item)][:limit]
@@ -335,15 +334,14 @@ def fetch_social_candidates(child_id: int, surface: str = "FEED", limit: int = 6
              )
              AND p.content_category = ANY(%s)
              AND (%s IS NULL OR p.audience_age_group = 'ALL' OR p.audience_age_group = %s)
-             AND p.child_id <> %s
              AND p.child_id NOT IN (
                SELECT blocked_id FROM blocked_users WHERE blocker_id = %s
                UNION SELECT blocker_id FROM blocked_users WHERE blocked_id = %s
                UNION SELECT muted_id FROM muted_users WHERE muter_id = %s)
-           ORDER BY p.created_at DESC
+           ORDER BY md5(p.post_id::text || %s)
            LIMIT %s""",
         (child_id, child_id, allow_local_media, cats, age_grp, age_grp,
-         child_id, child_id, child_id, child_id, query_limit),
+         child_id, child_id, child_id, _reel_shuffle_seed(child_id), query_limit),
     )
     normalized=[normalize_social_item(r) for r in rows]
     return [item for item in normalized if _social_media_renderable(item)][:limit]
@@ -568,7 +566,7 @@ def get_or_create_feed_session(
     def _ckey(item: dict[str, Any]) -> tuple[str, int]:
         return (item["source_type"], int(item["source_id"]))
 
-    candidate_limit = 180 if excluded else 60
+    candidate_limit = 180
     all_curated = fetch_curated_candidates(child_id, surface_clean, limit=candidate_limit)
     all_social = fetch_social_candidates(child_id, surface_clean, limit=candidate_limit)
     # Unseen-first: only content not served inside the window is "new".
@@ -579,7 +577,10 @@ def get_or_create_feed_session(
 
     if unseen_curated or unseen_social:
         combined = merge_candidates(unseen_social, unseen_curated)
-        ranked = rank_candidates(child_id, combined)
+        try:
+            ranked = rank_candidates(child_id, combined, shuffle=True)
+        except TypeError:
+            ranked = rank_candidates(child_id, combined)
         diversified = apply_diversity_and_balance(ranked, max_consecutive=2)
     else:
         # Catalog exhausted inside the serving window (e.g. a 5-reel catalog
