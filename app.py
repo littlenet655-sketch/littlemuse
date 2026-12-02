@@ -187,6 +187,7 @@ def create_app():
         return response
 
     @app.route('/uploads/<path:filename>')
+    @limiter.exempt
     def uploaded_file(filename):
         import os
         uid=session.get('user_id');role=session.get('role')
@@ -294,7 +295,7 @@ def create_app():
                 app.logger.exception('R2 object cleanup failed after successful media deletion')
 
         if request.path.startswith('/static/'):
-            response.headers['Cache-Control'] = 'public, max-age=604800, immutable'
+            response.headers['Cache-Control'] = 'public, max-age=3600, stale-while-revalidate=86400'
         elif request.path.startswith('/uploads/'):
             response.headers['Cache-Control'] = 'private, no-store, max-age=0'
             response.headers['Pragma'] = 'no-cache'

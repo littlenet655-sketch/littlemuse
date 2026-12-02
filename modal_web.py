@@ -251,7 +251,7 @@ def _skip_if_db_unavailable(exc):
     memory=256,
     secrets=[web_secret, db_secret, email_secret],
     # Safety-net sweep only. A real password reset dispatches immediately via Modal.spawn().
-    schedule=modal.Cron("0 * * * *"),
+    schedule=modal.Cron("15 */6 * * *"),
     timeout=120,
     min_containers=0,
     max_containers=1,
@@ -300,13 +300,13 @@ def dispatch_password_reset_email(reset_token: str):
     memory=512,
     secrets=[web_secret, db_secret, r2_secret],
     # Batch orphaned uploads every 30m instead of waking the database every 15m.
-    schedule=modal.Cron("*/30 * * * *"),
+    schedule=modal.Cron("0 */2 * * *"),
     timeout=300,
     min_containers=0,
     max_containers=1,
 )
 def recovery_sweep():
-    """Reap stale media jobs and abandoned upload sessions every 30 minutes."""
+    """Reap stale media jobs and abandoned upload sessions every 2 hours."""
     os.chdir("/root/littlenet")
     from services.recovery import run_recovery_sweep
 

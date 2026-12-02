@@ -24,10 +24,18 @@ def refresh_publication_visibility(post_id: int, creator_id: int, is_reel: bool 
             "DELETE FROM feed_session_items WHERE source_type='SOCIAL' AND source_id=%s",
             (int(post_id),),
         )
+        # Only the creator and the children who can actually see this post
+        # (approved friends) need a fresh session. A platform-wide wipe made
+        # every child rebuild their feed and lost their 24h no-repeat memory.
         execute(
             """DELETE FROM feed_sessions
-               WHERE surface='FEED' OR (%s=TRUE AND surface='REELS')""",
-            (bool(is_reel),),
+               WHERE (surface='FEED' OR (%s=TRUE AND surface='REELS'))
+                 AND (child_id=%s OR child_id IN (
+                       SELECT CASE WHEN f.child_id=%s THEN f.following_child_id ELSE f.child_id END
+                       FROM followers f
+                       WHERE (f.child_id=%s OR f.following_child_id=%s)
+                         AND f.approved=TRUE AND f.approval_stage='ACTIVE'))""",
+            (bool(is_reel), int(creator_id), int(creator_id), int(creator_id), int(creator_id)),
         )
         return True
     except Exception:

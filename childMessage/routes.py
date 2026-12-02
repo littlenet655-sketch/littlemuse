@@ -216,6 +216,7 @@ def send_media(child_id):
         return jsonify(error='media safety or secure persistence failed'),503
 
 @child_message_bp.route('/api/chat/<int:child_id>/messages/')
+@limiter.limit('30 per minute')
 @child_required
 def api_chat_messages(child_id):
     cid=conversation(session['user_id'],child_id)

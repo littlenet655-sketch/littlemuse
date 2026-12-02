@@ -347,6 +347,7 @@ def upload_profile_picture():
         return jsonify(error='Invalid or unsafe photo'),400
 
 @child_bp.route('/api/usage/heartbeat/',methods=['POST'])
+@limiter.limit('30 per minute')
 @child_required
 def usage_heartbeat():
     active=(request.get_json(silent=True) or {}).get('active',True)
@@ -453,7 +454,7 @@ def edit_profile():
             return render_template('edit_profile.html',profile=get_child_profile(session['user_id']),error='Profile cannot contain phone numbers, addresses, or external contacts.'),400
         signals,d=evaluate(session['user_id'],'TEXT',_public_profile_text(request.form))
         if d.action!='ALLOW':return render_template('edit_profile.html',profile=get_child_profile(session['user_id']),error='Profile text could not be published under Kids Mode safety rules.'),400
-        execute('UPDATE child_profiles SET full_name=%s,school_name=%s,location=%s,current_class=%s,bio=%s,updated_at=NOW() WHERE child_id=%s',(request.form.get('full_name'),request.form.get('school_name'),request.form.get('location'),request.form.get('current_class'),request.form.get('bio'),session['user_id']));return redirect('/child/profile/')
+        execute('UPDATE child_profiles SET full_name=%s,bio=%s,updated_at=NOW() WHERE child_id=%s',(request.form.get('full_name'),request.form.get('bio'),session['user_id']));return redirect('/child/profile/')
     return render_template('edit_profile.html',profile=get_child_profile(session['user_id']))
 
 @child_bp.route('/followers/')

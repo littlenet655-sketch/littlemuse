@@ -188,7 +188,7 @@ def time_limit():
         except:return ('Invalid limit',400)
         if not 1<=mins<=1440:return ('Limit must be 1-1440 minutes',400)
         execute('INSERT INTO child_time_limits(child_id,daily_limit_minutes,strict_mode) VALUES(%s,%s,%s) ON CONFLICT(child_id) DO UPDATE SET daily_limit_minutes=EXCLUDED.daily_limit_minutes,strict_mode=EXCLUDED.strict_mode,updated_at=NOW()',(cid,mins,'strict_mode' in request.form));return redirect(f'/parent/time-limit/?child_id={cid}')
-    execute("UPDATE screen_time_extension_requests SET status='EXPIRED' WHERE status='PENDING' AND created_at::date < CURRENT_DATE")
+    execute("UPDATE screen_time_extension_requests SET status='EXPIRED' WHERE child_id=%s AND status='PENDING' AND created_at < CURRENT_DATE", (cid,))
     pending=fetch_all('''SELECT r.request_id,r.requested_minutes,r.created_at,u.full_name AS child_name
         FROM screen_time_extension_requests r JOIN users u ON u.user_id=r.child_id
         WHERE r.child_id=%s AND r.status='PENDING' ORDER BY r.created_at ASC''',(cid,)) or []
@@ -391,6 +391,7 @@ def notifications_read():
     execute('UPDATE parent_notifications SET is_read=TRUE WHERE parent_id=%s',(session['user_id'],));return jsonify(ok=True)
 
 @parent_bp.route('/api/parent/notifications/unread/')
+@limiter.limit('30 per minute')
 @parent_required
 def notifications_unread():
     row=fetch_one('''SELECT COUNT(*) n, MAX(notification_id) latest_id
@@ -513,8 +514,10 @@ def parent_settings():
         # 1. Emergency Pause / Account Status
         is_paused = 'pause_account' in request.form
         new_status = 'SUSPENDED' if is_paused else 'ACTIVE'
-        execute("UPDATE users SET account_status=%s WHERE user_id=%s", (new_status, cid))
-        child['account_status'] = new_status
+        # Only toggle between ACTIVE and SUSPENDED; never overwrite pending/rejected states.
+        if child.get('account_status') in ('ACTIVE','SUSPENDED'):
+            execute("UPDATE users SET account_status=%s WHERE user_id=%s", (new_status, cid))
+            child['account_status'] = new_status
         
         # 2. Daily screen time limit
         try:
