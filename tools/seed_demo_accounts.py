@@ -174,9 +174,9 @@ def seed_demo_accounts():
         for k2 in all_kids:
             if k1 != k2:
                 execute(
-                    """INSERT INTO followers (child_id, following_child_id, approved)
-                       VALUES (%s, %s, TRUE)
-                       ON CONFLICT (child_id, following_child_id) DO UPDATE SET approved=TRUE""",
+                    """INSERT INTO followers (child_id, following_child_id, approved, approval_stage)
+                       VALUES (%s, %s, TRUE, 'ACTIVE')
+                       ON CONFLICT (child_id, following_child_id) DO UPDATE SET approved=TRUE, approval_stage='ACTIVE'""",
                     (k1, k2)
                 )
 
