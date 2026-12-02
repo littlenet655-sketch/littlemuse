@@ -119,6 +119,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           lfs: true
+      # Pin the interpreter to the production version (Modal image is 3.11).
+      # The runner default is newer and has no wheel for rapidocr-onnxruntime==1.4.4.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
       - name: Verify Git LFS model artifacts are real binaries
         run: |
           set -euo pipefail
