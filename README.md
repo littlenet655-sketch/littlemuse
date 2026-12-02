@@ -801,6 +801,18 @@ The retained-database workflow performs migration-history checks before applying
 
 ---
 
+## Live deployment (free tier)
+
+| Part | Where it runs | Cost control |
+|---|---|---|
+| Web app (Flask) | Modal `littlemuse-web` | Scales to zero when idle |
+| AI moderation | Modal `littlemuse-ai` | Scales to zero; GPU only for real moderation work |
+| Database | Neon Postgres (free plan) | Autosuspends when idle; background jobs run only every 2 h and 6 h |
+| Media | Cloudflare R2 `littlenet-media` | Private, signed URLs |
+| Backups | GitHub Actions `nightly-db-backup.yml` | Nightly dump to R2 `db-backups/`, last 14 kept |
+
+The database address lives in the Modal secret `littlemuse-db`. It is read after `littlemuse-web-secrets`, so it wins. See `FREE_TIER_RUNBOOK.md` for the rules that keep the app inside the free limits.
+
 ## 24. Additional project documentation
 
 Start here after the local environment is working:

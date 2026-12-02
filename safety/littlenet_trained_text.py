@@ -51,6 +51,10 @@ _PIPELINE_PATH: Path | None = None
 
 #: Maximum characters sent to the classifier (bounded inference cost).
 MAX_CHARS = 2000
+#: Long text is scored in overlapping windows (max score wins), bounded cost.
+WINDOW_CHARS = 1500
+WINDOW_STEP = 1000
+MAX_WINDOWS = 6
 
 _SEXUAL_HINTS = ("sexual", "explicit", "porn", "nsfw", "adult", "erotic", "nudity", "nude")
 _VIOLENCE_HINTS = ("violence", "violent", "threat", "kill")
@@ -181,14 +185,31 @@ def _is_benign_label_set(labels: dict[str, float]) -> bool:
 def predict(text: str) -> dict[str, Any]:
     """Return LittleNet signal envelope for ``text`` from the trained classifier."""
     pipe = _pipeline()
-    snippet = (text or "").strip()[:MAX_CHARS]
-    if not snippet:
+    full = (text or "").strip()
+    if not full:
         raise RuntimeError("trained_text_empty_input")
-    rows = pipe(snippet)
-    if rows and isinstance(rows[0], list):
-        rows = rows[0]
-    rows = rows if isinstance(rows, list) else []
-    buckets = _bucket_scores(rows)
+    if len(full) <= WINDOW_CHARS:
+        windows = [full[:MAX_CHARS]]
+    else:
+        windows = []
+        for start in range(0, len(full), WINDOW_STEP):
+            windows.append(full[start:start + WINDOW_CHARS])
+            if start + WINDOW_CHARS >= len(full) or len(windows) >= MAX_WINDOWS:
+                break
+    rows = []
+    buckets = {"sexual": 0.0, "violence": 0.0, "toxic": 0.0, "labels": {}, "mapped": False}
+    for snippet in windows:
+        part = pipe(snippet)
+        if part and isinstance(part[0], list):
+            part = part[0]
+        part = part if isinstance(part, list) else []
+        rows.extend(part)
+        b = _bucket_scores(part)
+        for key in ("sexual", "violence", "toxic"):
+            buckets[key] = max(buckets[key], b[key])
+        for label, score in b["labels"].items():
+            buckets["labels"][label] = max(buckets["labels"].get(label, 0.0), score)
+        buckets["mapped"] = buckets["mapped"] or b["mapped"]
 
     sexual = buckets["sexual"]
     violence = buckets["violence"]

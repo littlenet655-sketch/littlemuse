@@ -75,13 +75,21 @@ _CONFUSABLES=str.maketrans({
 })
 
 
-def _normalized_text(text):
-    """Canonicalize common evasion without changing the text sent to ML."""
+def _normalized_text(text,fuse=False):
+    """Canonicalize common evasion without changing the text sent to ML.
+
+    Separators between word characters ("a.b", "a-b") become one space so
+    phrase rules still see word breaks. ``fuse=True`` deletes them instead;
+    that copy catches in-word splits such as "po.rn".
+    """
     value=unicodedata.normalize('NFKC',text or '').lower()
     value=''.join(ch for ch in value if unicodedata.category(ch) not in {'Cf','Mn'})
     value=value.translate(_CONFUSABLES)
+    # Protect "18+" from the leetspeak map ('1'->'i') below.
+    value=re.sub(r'(?<!\w)18\s*\+','\x00',value)
     value=value.translate(str.maketrans({'0':'o','1':'i','3':'e','4':'a','5':'s','7':'t','@':'a','$':'s'}))
-    value=re.sub(r'(?<=\w)[._*~`|/\\-]+(?=\w)','',value)
+    value=value.replace('\x00','18+')
+    value=re.sub(r'(?<=\w)[._*~`|/\\-]+(?=\w)','' if fuse else ' ',value)
     value=re.sub(r'(.)\1{2,}',r'\1\1',value)
     value=re.sub(r'[^\w\s+\']+',' ',value,flags=re.UNICODE)
     value=re.sub(r'\s+',' ',value).strip()
@@ -95,6 +103,65 @@ def _normalized_text(text):
     return value
 
 
+_SHORT_WORD_MAX=6
+_COMPACT_MIN=10
+
+
+def _term_hit(term,low,fused,compact,compact_all=False):
+    """Match one lexical term against the spaced, fused and compact copies.
+
+    Short single words need word boundaries ("loser" must not match "closer").
+    Multi-word terms match as substrings, and also in the space-free copy when
+    they are long enough to avoid accidental joins (adult terms: always).
+    """
+    if compact_all and ' ' not in term:
+        # Adult terms keep substring matching: 'porn' must still catch 'pornhub'.
+        return term in low or term in fused or term in compact
+    if ' ' not in term and len(term)<=_SHORT_WORD_MAX:
+        pat=r'(?<!\w)'+re.escape(term)+r'(?!\w)'
+        return bool(re.search(pat,low) or re.search(pat,fused))
+    if term in low or term in fused:return True
+    flat=term.replace(' ','')
+    return ' ' in term and (compact_all or len(flat)>=_COMPACT_MIN) and flat in compact
+
+
+def _any_term(terms,low,fused,compact,compact_all=False):
+    return any(_term_hit(t,low,fused,compact,compact_all) for t in terms)
+
+
+def _lexical_flags(text):
+    low=_normalized_text(text)
+    fused=_normalized_text(text,fuse=True)
+    compact=fused.replace(' ','')
+    adult=1.0 if (
+        _any_term(ADULT_TERMS,low,fused,compact,True)
+        or any(re.search(p,v) for p in ADULT_PATTERNS for v in (low,fused))
+    ) else 0.0
+    profanity=1.0 if any(re.search(r"\b"+re.escape(t)+r"\b",v) for t in PROFANE for v in (low,fused)) else 0.0
+    bullying=.90 if _any_term(BULLYING_TERMS,low,fused,compact) else 0.0
+    severe=1.0 if _any_term(SEVERE_ABUSE_TERMS,low,fused,compact) else 0.0
+    self_harm=1.0 if _any_term(SELF_HARM_TERMS,low,fused,compact) else 0.0
+    challenge=1.0 if _any_term(DANGEROUS_CHALLENGE_TERMS,low,fused,compact) else 0.0
+    grooming=1.0 if any(re.search(p,low) for p in GROOMING_PATTERNS) else 0.0
+    return adult,profanity,bullying,severe,self_harm,challenge,grooming
+
+
+_WINDOW_CHARS=1500
+_WINDOW_STEP=1000
+_MAX_WINDOWS=6
+
+
+def _text_windows(text):
+    """Overlapping windows so ML models see text beyond their input limit."""
+    text=text or ''
+    if len(text)<=_WINDOW_CHARS:return [text]
+    out=[]
+    for start in range(0,len(text),_WINDOW_STEP):
+        out.append(text[start:start+_WINDOW_CHARS])
+        if start+_WINDOW_CHARS>=len(text) or len(out)>=_MAX_WINDOWS:break
+    return out
+
+
 def check_text_deterministic(text: str):
     """Cheap, model-free high-risk text gate.
 
@@ -102,20 +169,7 @@ def check_text_deterministic(text: str):
     obvious hard-block content before a media worker/GPU is started.
     """
     text = (text or "").strip()
-    low = _normalized_text(text)
-    compact = low.replace(" ", "")
-
-    adult = 1.0 if (
-        any(t in low for t in ADULT_TERMS)
-        or any(t.replace(" ", "") in compact for t in ADULT_TERMS if " " in t)
-        or any(re.search(p, low) for p in ADULT_PATTERNS)
-    ) else 0.0
-    profanity = 1.0 if any(re.search(r"\b" + re.escape(t) + r"\b", low) for t in PROFANE) else 0.0
-    bullying = .90 if any(t in low for t in BULLYING_TERMS) else 0.0
-    severe = 1.0 if any(t in low for t in SEVERE_ABUSE_TERMS) else 0.0
-    self_harm = 1.0 if any(t in low for t in SELF_HARM_TERMS) else 0.0
-    dangerous_challenge = 1.0 if any(t in low for t in DANGEROUS_CHALLENGE_TERMS) else 0.0
-    grooming = 1.0 if any(re.search(p, low) for p in GROOMING_PATTERNS) else 0.0
+    adult,profanity,bullying,severe,self_harm,dangerous_challenge,grooming=_lexical_flags(text)
 
     if grooming:
         category = "GROOMING"
@@ -189,7 +243,11 @@ def _detox_scores(text):
                     torch.load = _orig_load
                 except Exception:
                     pass
-    scores=_DETOX.predict(text) if text else {}
+    scores={}
+    for chunk in (_text_windows(text) if text else []):
+        for k,v in _DETOX.predict(chunk).items():
+            v=float(v)
+            scores[k]=max(scores.get(k,v),v)
     if text and 'sexual_explicit' not in scores:
         raise RuntimeError('detoxify_missing_sexual_explicit_head')
     return scores
@@ -203,11 +261,14 @@ def _optional_hf_scores(text):
     if _HF_TEXT is None:
         from transformers import pipeline
         _HF_TEXT=pipeline('text-classification',model=model_id,top_k=None,device=-1)
-    rows=_HF_TEXT(text[:4000])
-    if rows and isinstance(rows[0],list):rows=rows[0]
+    rows=[]
+    for chunk in _text_windows(text):
+        part=_HF_TEXT(chunk)
+        if part and isinstance(part[0],list):part=part[0]
+        rows.extend(part or [])
     harmful=0.0;sexual=0.0;details={}
     for row in rows or []:
-        label=str(row.get('label','')).lower();score=float(row.get('score',0) or 0);details[label]=score
+        label=str(row.get('label','')).lower();score=float(row.get('score',0) or 0);details[label]=max(details.get(label,0.0),score)
         if any(k in label for k in ('toxic','hate','bully','harass','self-harm','self_harm','unsafe')):harmful=max(harmful,score)
         if any(k in label for k in ('sexual','explicit','porn','nsfw','adult')):sexual=max(sexual,score)
     return {'toxicity':harmful,'sexual':sexual,'labels':details}
@@ -215,20 +276,8 @@ def _optional_hf_scores(text):
 
 def check_text(text:str):
     from .remote_client import enabled,moderate_text
-    text=(text or '').strip();low=_normalized_text(text)
-
-    compact=low.replace(' ','')
-    adult=1.0 if (
-        any(t in low for t in ADULT_TERMS)
-        or any(t.replace(' ','') in compact for t in ADULT_TERMS if ' ' in t)
-        or any(re.search(p,low) for p in ADULT_PATTERNS)
-    ) else 0.0
-    profanity=1.0 if any(re.search(r'\b'+re.escape(t)+r'\b',low) for t in PROFANE) else 0.0
-    bullying=.90 if any(t in low for t in BULLYING_TERMS) else 0.0
-    severe=1.0 if any(t in low for t in SEVERE_ABUSE_TERMS) else 0.0
-    self_harm=1.0 if any(t in low for t in SELF_HARM_TERMS) else 0.0
-    dangerous_challenge=1.0 if any(t in low for t in DANGEROUS_CHALLENGE_TERMS) else 0.0
-    grooming=1.0 if any(re.search(p,low) for p in GROOMING_PATTERNS) else 0.0
+    text=(text or '').strip()
+    adult,profanity,bullying,severe,self_harm,dangerous_challenge,grooming=_lexical_flags(text)
     remote_failed=False
 
     # Production web requests prefer the scale-to-zero Modal CPU text tier.

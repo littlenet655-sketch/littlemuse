@@ -324,6 +324,22 @@ def process_media_job(
                 _worker_locks.pop(int(post_id), None)
 
 
+def _is_transient_error(exc: BaseException) -> bool:
+    """True for network/storage/DB/timeout errors that a retry can fix."""
+    transient: tuple = (subprocess.TimeoutExpired, TimeoutError, ConnectionError)
+    try:
+        from botocore.exceptions import ClientError, EndpointConnectionError, ConnectionClosedError
+        transient += (ClientError, EndpointConnectionError, ConnectionClosedError)
+    except Exception:
+        pass
+    try:
+        import psycopg2
+        transient += (psycopg2.OperationalError,)
+    except Exception:
+        pass
+    return isinstance(exc, transient)
+
+
 def _process_media_job_impl(
     post_id: int,
     child_id: int,
@@ -885,6 +901,21 @@ def _process_media_job_impl(
             }
 
     except Exception as exc:
+        if _is_transient_error(exc):
+            # Retryable: release the lease and keep the post UPLOADED while attempts remain.
+            # FAILED only when attempts are exhausted.
+            execute(
+                """UPDATE posts
+                   SET processing_status=CASE WHEN COALESCE(processing_attempts,0) < COALESCE(max_processing_attempts,3)
+                                              THEN 'UPLOADED' ELSE 'FAILED' END,
+                       processing_error=%s,
+                       processing_completed_at=CASE WHEN COALESCE(processing_attempts,0) < COALESCE(max_processing_attempts,3)
+                                                    THEN processing_completed_at ELSE NOW() END,
+                       processing_lease_token=NULL, processing_lease_expires_at=NULL
+                   WHERE post_id=%s AND processing_lease_token=%s""",
+                (f"transient: {type(exc).__name__}: {exc}"[:500], post_id, worker_exec_token),
+            )
+            return {"ok": False, "error": str(exc), "retryable": True}
         execute(
             """UPDATE posts
                SET processing_status='FAILED', processing_error=%s, processing_completed_at=NOW(),
