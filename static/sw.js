@@ -1,7 +1,3 @@
-self.addEventListener("install", function(event) {
-    console.log("Service Worker Installed");
-});
-
-self.addEventListener("fetch", function(event) {
-    event.respondWith(fetch(event.request));
-});
+// Minimal service worker: no fetch interception (an empty pass-through only added latency).
+self.addEventListener("install", function () { self.skipWaiting(); });
+self.addEventListener("activate", function (e) { e.waitUntil(self.clients.claim()); });

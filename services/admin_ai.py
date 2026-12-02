@@ -63,20 +63,20 @@ def tool_count_users_by_role(role: str) -> Dict[str, Any]:
 
 @register_tool("count_posts", "Count total approved posts in LittleNet", "POSTS")
 def tool_count_posts() -> Dict[str, Any]:
-    row = fetch_one("SELECT COUNT(*) AS count FROM posts WHERE moderation_status = 'APPROVED'")
+    row = fetch_one("SELECT COUNT(*) AS count FROM posts WHERE moderation_status = 'ALLOWED'")
     return {"approved_posts": int(row["count"]) if row else 0}
 
 
 @register_tool("count_reels", "Count active approved video Reels", "REELS")
 def tool_count_reels() -> Dict[str, Any]:
-    row = fetch_one("SELECT COUNT(*) AS count FROM posts WHERE is_reel = TRUE AND moderation_status = 'APPROVED'")
+    row = fetch_one("SELECT COUNT(*) AS count FROM posts WHERE is_reel = TRUE AND moderation_status = 'ALLOWED'")
     return {"active_reels": int(row["count"]) if row else 0}
 
 
 @register_tool("count_stories", "Count active 24-hour Stories", "STORIES")
 def tool_count_stories() -> Dict[str, Any]:
     row = fetch_one(
-        "SELECT COUNT(*) AS count FROM posts WHERE is_story = TRUE AND moderation_status = 'APPROVED' AND created_at >= NOW() - INTERVAL '24 hours'"
+        "SELECT COUNT(*) AS count FROM posts WHERE is_story = TRUE AND moderation_status = 'ALLOWED' AND created_at >= NOW() - INTERVAL '24 hours'"
     )
     return {"active_stories": int(row["count"]) if row else 0}
 
