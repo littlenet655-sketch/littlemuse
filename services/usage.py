@@ -1,5 +1,6 @@
 from datetime import datetime,time,date
 import json
+import time as _time
 from database.connection import fetch_one,fetch_all,execute,get_db_connection
 from services.demo_accounts import is_demo_unlimited
 
@@ -60,13 +61,26 @@ def start_session(child_id):
         conn.close()
 
 
+HEARTBEAT_WRITE_INTERVAL_SECONDS = 20
+
+
 def heartbeat(session_key):
-    row=fetch_one('SELECT * FROM child_usage_sessions WHERE session_key=%s AND ended_at IS NULL',(session_key,))
+    """Mark the usage session alive.
+
+    Neon free-tier hardening: one round trip (row + DB clock) instead of three,
+    and the UPDATE is skipped when last_seen_at is already fresh. Screen-time
+    accuracy stays within HEARTBEAT_WRITE_INTERVAL_SECONDS.
+    """
+    row=fetch_one('SELECT *, LOCALTIMESTAMP AS db_now FROM child_usage_sessions WHERE session_key=%s AND ended_at IS NULL',(session_key,))
     if not row:return None
-    now=fetch_one('SELECT LOCALTIMESTAMP AS now')['now']
+    now=row['db_now']
     if row['started_at'].date()<now.date():
         midnight=datetime.combine(now.date(),time.min);_log_session(row,midnight);execute('UPDATE child_usage_sessions SET started_at=%s,last_seen_at=%s WHERE usage_session_id=%s',(midnight,now,row['usage_session_id']))
-    else:execute('UPDATE child_usage_sessions SET last_seen_at=%s WHERE usage_session_id=%s',(now,row['usage_session_id']))
+        return True
+    last=row.get('last_seen_at')
+    if last is not None and 0<=(now-last).total_seconds()<HEARTBEAT_WRITE_INTERVAL_SECONDS:
+        return True
+    execute('UPDATE child_usage_sessions SET last_seen_at=%s WHERE usage_session_id=%s',(now,row['usage_session_id']))
     return True
 
 
@@ -109,12 +123,47 @@ def _notice_once(child_id, activity_type, parent_type, message, remaining):
                  AND p.account_status='ACTIVE' ''',(child_id,parent_type,message,child_id,child_id))
 
 
+_LOCK_CACHE_TTL_SECONDS = 10.0
+_lock_cache = {}
+
+
+def invalidate_lock_cache(child_id=None):
+    """Drop cached limit/usage after a parent changes limits or bonus."""
+    if child_id is None:
+        _lock_cache.clear()
+    else:
+        _lock_cache.pop(int(child_id), None)
+
+
+def _limit_and_used(child_id):
+    """Limit row + minutes used, cached ~10s per child inside web requests only.
+
+    Every child page view calls lock_state; without this it costs 3 Neon
+    queries per request. Outside a request (tests, workers) it never caches.
+    """
+    try:
+        from flask import has_request_context
+        cacheable = has_request_context() and _LOCK_CACHE_TTL_SECONDS > 0
+    except Exception:
+        cacheable = False
+    if cacheable:
+        hit = _lock_cache.get(int(child_id))
+        if hit and _time.monotonic() - hit[0] < _LOCK_CACHE_TTL_SECONDS:
+            return hit[1], hit[2]
+    lim=fetch_one('SELECT * FROM child_time_limits WHERE child_id=%s',(child_id,))
+    used=minutes_today(child_id) if lim else 0
+    if cacheable:
+        if len(_lock_cache) > 2000:
+            _lock_cache.clear()
+        _lock_cache[int(child_id)] = (_time.monotonic(), lim, used)
+    return lim, used
+
+
 def lock_state(child_id):
     if is_demo_unlimited(child_id):
         return False,None
-    lim=fetch_one('SELECT * FROM child_time_limits WHERE child_id=%s',(child_id,))
+    lim,used=_limit_and_used(child_id)
     if not lim:return False,None
-    used=minutes_today(child_id)
     # Today-only bonus granted via approved extension requests (defect
     # follow-up). bonus_date lets stale grants expire without a midnight cron;
     # the enforcement check always reads the effective limit, never trusts

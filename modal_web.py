@@ -227,6 +227,18 @@ def process_media_job_background(post_id: int, child_id: int, object_key: str, k
     return process_media_job(int(post_id), int(child_id), str(object_key), str(kind), lease_token=lease_token)
 
 
+def _skip_if_db_unavailable(exc):
+    """Scheduled jobs must not fail (and email/retry) just because Neon is over quota.
+
+    The quota resets on its own; a failed run only burns Modal credit and
+    alert noise. Any other exception still fails loudly.
+    """
+    from database.connection import DatabaseQuotaError, is_quota_error
+    if isinstance(exc, DatabaseQuotaError) or is_quota_error(exc):
+        return {"skipped": "database_quota_exceeded"}
+    raise exc
+
+
 @app.function(
     image=web_image,
     cpu=0.25,
@@ -243,7 +255,10 @@ def password_reset_email_sweep():
     os.chdir("/root/littlenet")
     from auth.password_reset import process_password_reset_email_outbox
 
-    return {"sent": process_password_reset_email_outbox(batch_size=20)}
+    try:
+        return {"sent": process_password_reset_email_outbox(batch_size=20)}
+    except Exception as exc:
+        return _skip_if_db_unavailable(exc)
 
 
 @app.function(
@@ -291,7 +306,16 @@ def recovery_sweep():
 
     # Reconcile durable R2 media deletions without a separate 5-minute cron.
     # Keep the three existing recovery passes independent from R2 deletion.
+    from database.connection import quota_breaker_state
+    if quota_breaker_state()["open"]:
+        return {"skipped": "database_quota_breaker_open"}
     result = run_recovery_sweep()
+    # Every pass hit a quota error: report a skip instead of failing the run.
+    if result and all(
+        isinstance(v, dict) and "quota" in str(v.get("error", "")).lower()
+        for v in result.values()
+    ):
+        return {"skipped": "database_quota_exceeded", "detail": result}
     try:
         from services.media_outbox import reconcile_pending_deletes
         result["media_delete_outbox"] = reconcile_pending_deletes(limit=50)

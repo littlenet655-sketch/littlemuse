@@ -11,6 +11,21 @@ _validation_lock = threading.Lock()
 _validation_cache = {}
 _pool_metrics = Counter()
 _pool_metric_seconds = Counter()
+# Neon free-tier hardening: when the project is over quota (or the endpoint is
+# disabled) every new connection fails the same way until the quota resets.
+# Retrying burns Modal credit and floods logs, so open a short circuit breaker
+# and fail fast with a typed error callers can turn into a clean 503.
+_QUOTA_BREAKER_SECONDS = max(5.0, float(os.getenv("DB_QUOTA_BREAKER_SECONDS", "60")))
+_quota_blocked_until = 0.0
+_quota_last_error = ""
+_QUOTA_MARKERS = (
+    "exceeded the quota",
+    "exceeded the data transfer",
+    "compute time quota",
+    "endpoint has been disabled",
+    "endpoint is disabled",
+    "project has exceeded",
+)
 _VALIDATION_INTERVAL_SECONDS = max(
     0.0, float(os.getenv("DB_POOL_VALIDATION_INTERVAL_SECONDS", "30"))
 )
@@ -109,7 +124,27 @@ def _get_pool():
                 started = time.monotonic()
                 minconn = max(1, int(os.getenv("DB_POOL_MIN_CONNECTIONS", "2")))
                 maxconn = max(minconn, int(os.getenv("DB_POOL_MAX_CONNECTIONS", "20")))
-                _pool = ThreadedConnectionPool(minconn, maxconn, _database_url(), cursor_factory=RealDictCursor, options=f"-c timezone={_database_timezone()}")
+                from psycopg2 import OperationalError as _OpErr
+                last_exc = None
+                new_pool = None
+                for attempt in range(3):
+                    try:
+                        new_pool = ThreadedConnectionPool(minconn, maxconn, _database_url(), cursor_factory=RealDictCursor, options=f"-c timezone={_database_timezone()}")
+                        break
+                    except _OpErr as exc:
+                        last_exc = exc
+                        if is_quota_error(exc):
+                            _open_quota_breaker(exc)
+                            raise DatabaseQuotaError(f"database quota exceeded: {exc}") from exc
+                        # Neon cold start / transient network: short bounded backoff.
+                        # A refused connection means nothing is listening, so
+                        # retrying only adds delay. Never sleep after the last try.
+                        if "refused" in str(exc).lower() or attempt == 2:
+                            break
+                        time.sleep(0.4 * (attempt + 1))
+                if new_pool is None:
+                    raise last_exc
+                _pool = new_pool
                 _metric("pool_creations", time.monotonic() - started)
                 _metric("connection_creations", amount=minconn)
     return _pool
@@ -167,6 +202,24 @@ class PooledConnectionWrapper:
             self.close()
 
 
+def is_quota_error(exc) -> bool:
+    text = str(exc or "").lower()
+    return any(marker in text for marker in _QUOTA_MARKERS)
+
+
+def _open_quota_breaker(exc):
+    global _quota_blocked_until, _quota_last_error
+    _quota_blocked_until = time.monotonic() + _QUOTA_BREAKER_SECONDS
+    _quota_last_error = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else "quota"
+    _metric("quota_breaker_opened")
+
+
+def quota_breaker_state():
+    """Non-secret status for health endpoints and crons."""
+    remaining = max(0.0, _quota_blocked_until - time.monotonic())
+    return {"open": remaining > 0, "retry_after_seconds": int(remaining) + (1 if remaining else 0), "reason": _quota_last_error if remaining else ""}
+
+
 class PoolExhaustedError(RuntimeError):
     """Raised when the configured connection pool cannot serve a connection.
 
@@ -175,7 +228,15 @@ class PoolExhaustedError(RuntimeError):
     """
 
 
+class DatabaseQuotaError(PoolExhaustedError):
+    """The managed database refuses connections because its quota is spent."""
+
+
 def get_db_connection():
+    state = quota_breaker_state()
+    if state["open"]:
+        _metric("quota_breaker_fast_fails")
+        raise DatabaseQuotaError(f"database quota exceeded; retry in {state['retry_after_seconds']}s ({state['reason']})")
     pool = _get_pool()
     maxconn = max(1, int(os.getenv("DB_POOL_MAX_CONNECTIONS", "20")))
     minconn = max(1, int(os.getenv("DB_POOL_MIN_CONNECTIONS", "2")))
@@ -190,6 +251,9 @@ def get_db_connection():
                 last_error = exc
             _metric("pool_checkout_failures")
             from psycopg2 import OperationalError
+            if is_quota_error(exc):
+                _open_quota_breaker(exc)
+                raise DatabaseQuotaError(f"database quota exceeded: {exc}") from exc
             if isinstance(exc, OperationalError) and attempt < max_attempts - 1:
                 time.sleep(min(0.2 * (attempt + 1), 0.5))
                 continue
