@@ -26,6 +26,7 @@ ai_secret = modal.Secret.from_name(
     required_keys=["AI_SHARED_SECRET"],
 )
 web_secret = modal.Secret.from_name(os.getenv("LITTLENET_WEB_SECRET", "littlemuse-web-secrets"))
+db_secret = modal.Secret.from_name(os.getenv("LITTLENET_DB_SECRET", "littlemuse-db"))
 r2_secret = modal.Secret.from_name(os.getenv("LITTLENET_R2_SECRET", "littlenet-r2"))
 
 image = (
@@ -136,7 +137,7 @@ def _secret_fingerprint(value: str | None) -> dict[str, object]:
     gpu="T4",
     cpu=4.0,
     memory=8192,
-    secrets=[ai_secret, web_secret, r2_secret],
+    secrets=[ai_secret, web_secret, db_secret, r2_secret],
     volumes={"/cache": model_cache},
     timeout=900,
     startup_timeout=900,

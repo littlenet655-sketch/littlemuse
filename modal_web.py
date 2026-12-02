@@ -29,6 +29,12 @@ web_secret = modal.Secret.from_name(
     os.getenv("LITTLENET_WEB_SECRET", "littlemuse-web-secrets"),
     required_keys=["DATABASE_URL", "SECRET_KEY", "BASE_URL", "AI_SERVICE_URL", "AI_SHARED_SECRET"],
 )
+# Loaded AFTER web_secret in every secrets list, so its DATABASE_URL wins
+# (Neon account migration 2026-12). Create with: modal secret create littlemuse-db DATABASE_URL=...
+db_secret = modal.Secret.from_name(
+    os.getenv("LITTLENET_DB_SECRET", "littlemuse-db"),
+    required_keys=["DATABASE_URL"],
+)
 email_secret = modal.Secret.from_name(os.getenv("LITTLENET_EMAIL_SECRET", "littlenet-email"))
 r2_secret = modal.Secret.from_name(
     os.getenv("LITTLENET_R2_SECRET", "littlenet-r2"),
@@ -112,7 +118,7 @@ WEB_SCALEDOWN_WINDOW = int(os.getenv("MODAL_WEB_SCALEDOWN_WINDOW", "60"))
     image=web_image,
     cpu=WEB_CPU,
     memory=WEB_MEMORY,
-    secrets=[web_secret, email_secret, r2_secret],
+    secrets=[web_secret, db_secret, email_secret, r2_secret],
     volumes={"/root/littlenet/uploads": uploads},
     timeout=300,
     startup_timeout=120,
@@ -147,7 +153,7 @@ def web():
 
 @app.function(
     image=secret_preflight_image,
-    secrets=[web_secret],
+    secrets=[web_secret, db_secret],
     timeout=60,
     min_containers=0,
     max_containers=1,
@@ -172,7 +178,7 @@ def web_secret_preflight():
     image=web_image,
     cpu=1.0,
     memory=2048,
-    secrets=[web_secret, email_secret, r2_secret],
+    secrets=[web_secret, db_secret, email_secret, r2_secret],
     volumes={"/cache": model_cache},
     timeout=600,
     scaledown_window=int(os.getenv("MODAL_IMAGE_WORKER_SCALEDOWN_WINDOW", "20")),
@@ -205,7 +211,7 @@ def process_image_job_background(
     image=web_image,
     cpu=2.0,
     memory=4096,
-    secrets=[web_secret, email_secret, r2_secret],
+    secrets=[web_secret, db_secret, email_secret, r2_secret],
     volumes={"/cache": model_cache},
     timeout=900,
     scaledown_window=int(os.getenv("MODAL_MEDIA_WORKER_SCALEDOWN_WINDOW", "30")),
@@ -243,7 +249,7 @@ def _skip_if_db_unavailable(exc):
     image=web_image,
     cpu=0.25,
     memory=256,
-    secrets=[web_secret, email_secret],
+    secrets=[web_secret, db_secret, email_secret],
     # Safety-net sweep only. A real password reset dispatches immediately via Modal.spawn().
     schedule=modal.Cron("0 * * * *"),
     timeout=120,
@@ -265,7 +271,7 @@ def password_reset_email_sweep():
     image=web_image,
     cpu=0.25,
     memory=256,
-    secrets=[web_secret, email_secret],
+    secrets=[web_secret, db_secret, email_secret],
     timeout=120,
     retries=modal.Retries(max_retries=3, backoff_coefficient=2.0, initial_delay=5.0),
     min_containers=0,
@@ -292,7 +298,7 @@ def dispatch_password_reset_email(reset_token: str):
     image=web_image,
     cpu=0.5,
     memory=512,
-    secrets=[web_secret, r2_secret],
+    secrets=[web_secret, db_secret, r2_secret],
     # Batch orphaned uploads every 30m instead of waking the database every 15m.
     schedule=modal.Cron("*/30 * * * *"),
     timeout=300,
@@ -328,7 +334,7 @@ def recovery_sweep():
 
 @app.function(
     image=web_image,
-    secrets=[web_secret, r2_secret],
+    secrets=[web_secret, db_secret, r2_secret],
     timeout=1800,
     min_containers=0,
     max_containers=1,
@@ -415,12 +421,12 @@ def _migration_status_local():
     return _assess_migration_history(known, applied, baseline_present)
 
 
-@app.function(image=web_image, secrets=[web_secret], timeout=120)
+@app.function(image=web_image, secrets=[web_secret, db_secret], timeout=120)
 def database_migration_status():
     return _migration_status_local()
 
 
-@app.function(image=web_image, secrets=[web_secret], timeout=300)
+@app.function(image=web_image, secrets=[web_secret, db_secret], timeout=300)
 def migrate_retained_database():
     """Apply dbmate deltas only after retained-db history is proven coherent."""
     os.chdir("/root/littlenet")
@@ -438,7 +444,7 @@ def migrate_retained_database():
     return {"ok": True, "before": before, "after": after}
 
 
-@app.function(image=web_image, secrets=[web_secret], timeout=300)
+@app.function(image=web_image, secrets=[web_secret, db_secret], timeout=300)
 def init_database():
     os.chdir("/root/littlenet")
     subprocess.run(["python", "tools/init_db.py"], check=True)
@@ -450,7 +456,7 @@ def init_database():
     return {"ok": True, "migration_engine": "dbmate", "legacy_bootstrap": True}
 
 
-@app.function(image=web_image, secrets=[web_secret], timeout=120)
+@app.function(image=web_image, secrets=[web_secret, db_secret], timeout=120)
 def seed_quizzes():
     os.chdir("/root/littlenet")
     subprocess.run(["python", "tools/seed_quizzes.py"], check=True)
@@ -475,7 +481,7 @@ def _mail_healthcheck(strict_production: bool = False):
     return {"ok": False, "configured": False, "mail_mode": "not_configured", "is_production_ready": False}
 
 
-@app.function(image=web_image, secrets=[web_secret, email_secret, r2_secret], timeout=180)
+@app.function(image=web_image, secrets=[web_secret, db_secret, email_secret, r2_secret], timeout=180)
 def web_preflight(deep_ai_probe: bool = False):
     """Validate live dependencies without waking the GPU unless explicitly requested."""
     os.chdir("/root/littlenet")
