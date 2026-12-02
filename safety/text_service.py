@@ -114,6 +114,9 @@ def _term_hit(term,low,fused,compact,compact_all=False):
     Multi-word terms match as substrings, and also in the space-free copy when
     they are long enough to avoid accidental joins (adult terms: always).
     """
+    if compact_all and ' ' not in term:
+        # Adult terms keep substring matching: 'porn' must still catch 'pornhub'.
+        return term in low or term in fused or term in compact
     if ' ' not in term and len(term)<=_SHORT_WORD_MAX:
         pat=r'(?<!\w)'+re.escape(term)+r'(?!\w)'
         return bool(re.search(pat,low) or re.search(pat,fused))

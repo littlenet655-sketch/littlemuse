@@ -115,3 +115,10 @@ def test_docx_zip_limits_fail_closed(tmp_path, monkeypatch):
     out = document_service.check_document(str(p), "docx")
     assert out["partial_safety_failure"] and "docx_zip_too_large" in out["errors"]
     assert decide(out).action != "ALLOW"
+
+
+def test_adult_terms_still_match_inside_longer_words():
+    from safety.text_service import check_text_deterministic
+    for phrase in ("watch pornhub", "my pornstar"):
+        assert check_text_deterministic(phrase)["adult_score"] == 1.0, phrase
+    assert check_text_deterministic("come closer please").get("toxicity_score", 0) == 0
