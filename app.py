@@ -53,7 +53,11 @@ def create_app():
 
     @app.errorhandler(CSRFError)
     def handle_csrf_error(e):
-        if request.path.startswith(('/login', '/switch-mode', '/register', '/logout')):
+        if request.path.startswith('/logout'):
+            # Do not clear the session: that would skip closing the usage
+            # session. Send the user to the login page instead.
+            return redirect('/login/')
+        if request.path.startswith(('/login', '/switch-mode', '/register')):
             session.clear()
             from urllib.parse import urlencode
             return redirect('/login/?' + urlencode({

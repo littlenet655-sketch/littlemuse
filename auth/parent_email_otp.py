@@ -33,7 +33,13 @@ def _dev_otp_enabled() -> bool:
     return bool(requested and not Config._PRODUCTION)
 
 
+_TABLE_READY = False
+
+
 def _ensure_table():
+    global _TABLE_READY
+    if _TABLE_READY or os.getenv("LITTLENET_ENV", "").strip().lower() == "production":
+        return
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
@@ -50,6 +56,7 @@ def _ensure_table():
                 """
             )
         conn.commit()
+        _TABLE_READY = True
     except Exception:
         conn.rollback()
         raise
