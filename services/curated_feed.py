@@ -930,12 +930,11 @@ def record_feed_impression(
            VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
         (child_id, stype, source_id, surf, watched_ms, completed, liked, saved, max(0, int(replay_count or 0))),
     )
-    from services.recommendation_signals import record_reel_completion, record_signal
+    from services.recommendation_signals import record_reel_completion, record_signal, record_signal_repeated
     if completed:
         record_reel_completion(child_id, stype, source_id, replay_count if surf == "REELS" else 0)
     elif replay_count and surf == "REELS":
-        for _ in range(min(max(int(replay_count), 0), 20)):
-            record_signal(child_id, stype, source_id, "REEL_REPLAY")
+        record_signal_repeated(child_id, stype, source_id, "REEL_REPLAY", replay_count)
     if liked:
         record_signal(child_id, stype, source_id, "LIKE")
     if saved:

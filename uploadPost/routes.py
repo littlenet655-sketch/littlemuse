@@ -1,5 +1,5 @@
 import os,uuid
-from flask import Blueprint,render_template,request,session,jsonify,redirect
+from flask import Blueprint,render_template,request,session,jsonify,redirect,flash
 from decorators import child_required
 from config import Config
 from database.connection import execute,fetch_one,fetch_all
@@ -163,21 +163,33 @@ def like(post_id):
         if p['child_id']!=session['user_id']:notify(p['child_id'],'LIKE',f'{session.get("full_name","Someone")} liked your post',f'/post/{post_id}/',session['user_id'])
     return jsonify(liked=liked)
 
+def _wants_json():
+    return request.is_json or 'application/json' in (request.headers.get('Accept') or '')
+
+
+def _comment_error(post_id,message,status,**extra):
+    """JSON for API clients; redirect back to the post for plain HTML form posts."""
+    if _wants_json():
+        return jsonify(error=message,**extra),status
+    flash(message,'error')
+    return redirect(f'/post/{post_id}/?comment_error=1')
+
+
 @upload_bp.route('/comment/<int:post_id>/',methods=['POST'])
 @child_required
 def comment(post_id):
     p=post_visible_to(session['user_id'],post_id);text=((request.get_json(silent=True) or {}).get('text','') if request.is_json else (request.form.get('comment') or '')).strip()
     if not p:return jsonify(error='not found'),404
-    if p['child_id']!=session['user_id'] and not can_interact(session['user_id'],p['child_id']):return jsonify(error='approved connection required'),403
-    if not text:return jsonify(error='empty comment'),400
-    if len(text)>Config.MAX_USER_TEXT_CHARS:return jsonify(error='comment too long'),400
+    if p['child_id']!=session['user_id'] and not can_interact(session['user_id'],p['child_id']):return _comment_error(post_id,'approved connection required',403)
+    if not text:return _comment_error(post_id,'empty comment',400)
+    if len(text)>Config.MAX_USER_TEXT_CHARS:return _comment_error(post_id,'comment too long',400)
     from safety.pii_service import scan_pii
     pii_res = scan_pii(text)
     if pii_res['detected'] and pii_res['policy_action'] == 'BLOCK':
         parent_notify(session['user_id'],'COMMENT_BLOCKED','Attempted contact/PII sharing in comment','/parent/safety/')
-        return jsonify(blocked=True,error="Personal contact info cannot be shared in comments."),400
+        return _comment_error(post_id,"Personal contact info cannot be shared in comments.",400,blocked=True)
     sig,d=evaluate(session['user_id'],'TEXT',text)
-    if d.action=='BLOCK':record(session['user_id'],'COMMENT',None,sig,d);parent_notify(session['user_id'],'COMMENT_BLOCKED',d.reason,'/parent/safety/');return jsonify(blocked=True),400
+    if d.action=='BLOCK':record(session['user_id'],'COMMENT',None,sig,d);parent_notify(session['user_id'],'COMMENT_BLOCKED',d.reason,'/parent/safety/');return _comment_error(post_id,'This comment cannot be posted.',400,blocked=True)
     row=execute("INSERT INTO comments(post_id,child_id,comment_text,moderation_status) VALUES(%s,%s,%s,%s) RETURNING comment_id",(post_id,session['user_id'],text,'ALLOWED' if d.action=='ALLOW' else 'REVIEW'),returning=True)
     if d.action=='ALLOW':record_signal(session['user_id'],'SOCIAL',post_id,'COMMENT')
     record(session['user_id'],'COMMENT',row['comment_id'],sig,d)
@@ -228,7 +240,7 @@ def saved_posts_page():
       FROM saved_posts s JOIN posts p ON p.post_id=s.post_id JOIN users u ON u.user_id=p.child_id
       LEFT JOIN child_profiles cp ON cp.child_id=p.child_id
       WHERE s.child_id=%s AND p.moderation_status='ALLOWED' AND p.is_safe=TRUE
-      ORDER BY s.created_at DESC''',(session['user_id'],))
+      ORDER BY s.created_at DESC LIMIT 100''',(session['user_id'],))
     visible=[p for p in rows if post_visible_to(session['user_id'],p['post_id'])]
     return render_template('saved_posts.html',posts=visible)
 

@@ -15,21 +15,39 @@ child_message_bp=Blueprint('child_message',__name__,template_folder='templates')
 @child_required
 def list_messages():
     uid = session['user_id']
-    rows = fetch_all('''
+    # One query: conversations, the can_interact() rule (no block either way and an
+    # approved ACTIVE follow link) and the last ALLOWED message, newest first, capped.
+    valid_rows = fetch_all('''
         SELECT c.*,
                CASE WHEN c.child1_id = %s THEN u2.full_name ELSE u1.full_name END AS peer_name,
                CASE WHEN c.child1_id = %s THEN u2.username ELSE u1.username END AS peer_username,
                CASE WHEN c.child1_id = %s THEN c.child2_id ELSE c.child1_id END AS peer_id,
-               CASE WHEN c.child1_id = %s THEN cp2.profile_picture ELSE cp1.profile_picture END AS peer_avatar
+               CASE WHEN c.child1_id = %s THEN cp2.profile_picture ELSE cp1.profile_picture END AS peer_avatar,
+               lm.message_text AS lm_text, lm.message_type AS lm_type, lm.sent_at AS lm_sent_at,
+               lm.sender_child_id AS lm_sender, lm.is_seen AS lm_seen
         FROM child_conversations c
         JOIN users u1 ON u1.user_id = c.child1_id
         JOIN users u2 ON u2.user_id = c.child2_id
         LEFT JOIN child_profiles cp1 ON cp1.child_id = u1.user_id
         LEFT JOIN child_profiles cp2 ON cp2.child_id = u2.user_id
+        LEFT JOIN LATERAL (
+            SELECT message_text, message_type, sent_at, sender_child_id, is_seen
+            FROM child_messages m
+            WHERE m.conversation_id = c.conversation_id AND m.moderation_status = 'ALLOWED'
+            ORDER BY m.sent_at DESC LIMIT 1
+        ) lm ON TRUE
         WHERE (c.child1_id = %s OR c.child2_id = %s)
+          AND c.child1_id <> c.child2_id
+          AND NOT EXISTS (SELECT 1 FROM blocked_users b
+                          WHERE (b.blocker_id = c.child1_id AND b.blocked_id = c.child2_id)
+                             OR (b.blocker_id = c.child2_id AND b.blocked_id = c.child1_id))
+          AND EXISTS (SELECT 1 FROM followers f
+                      WHERE f.approved = TRUE AND f.approval_stage = 'ACTIVE'
+                        AND ((f.child_id = c.child1_id AND f.following_child_id = c.child2_id)
+                          OR (f.child_id = c.child2_id AND f.following_child_id = c.child1_id)))
+        ORDER BY lm.sent_at DESC NULLS LAST, c.conversation_id DESC
+        LIMIT 50
     ''', (uid, uid, uid, uid, uid, uid))
-
-    valid_rows = [r for r in rows if can_interact(uid, r['peer_id'])]
 
     import datetime
     now = datetime.datetime.now(datetime.timezone.utc) if hasattr(datetime, 'timezone') else datetime.datetime.utcnow()
@@ -37,12 +55,11 @@ def list_messages():
     conv_list = []
     for r in valid_rows:
         c = dict(r)
-        last_msg = fetch_one('''
-            SELECT message_text, message_type, sent_at, sender_child_id, is_seen
-            FROM child_messages
-            WHERE conversation_id = %s AND moderation_status = 'ALLOWED'
-            ORDER BY sent_at DESC LIMIT 1
-        ''', (c['conversation_id'],))
+        last_msg = ({'message_type': c['lm_type'], 'message_text': c['lm_text'], 'sent_at': c['lm_sent_at'],
+                     'sender_child_id': c['lm_sender'], 'is_seen': c['lm_seen']}
+                    if c.get('lm_sent_at') is not None or c.get('lm_text') is not None or c.get('lm_type') is not None else None)
+        for _k in ('lm_text', 'lm_type', 'lm_sent_at', 'lm_sender', 'lm_seen'):
+            c.pop(_k, None)
 
         if last_msg:
             mtype = last_msg.get('message_type')
@@ -66,7 +83,7 @@ def list_messages():
             c['last_snippet'] = "Active on LittleNet";c['is_unread'] = False;c['time_ago'] = ''
         conv_list.append(c)
 
-    conv_list.sort(key=lambda x: (not x['is_unread'], x['time_ago'] == ''))
+    conv_list.sort(key=lambda x: (not x['is_unread'], x['time_ago'] == ''))  # stable: SQL order is newest first
     peers = fetch_all('''
         SELECT DISTINCT u.user_id, u.username, u.full_name, cp.profile_picture, cp.bio, u.created_at
         FROM followers f

@@ -6,6 +6,7 @@ from quiz.service import (
     record_feed_view,feed_quiz_state,required_feed_quiz,complete_required_feed_quiz,
 )
 from parent.service import owns,children
+from services.request_args import child_id_or_400
 from database.connection import fetch_one,fetch_all,execute
 
 quiz_bp=Blueprint('quiz',__name__,template_folder='templates')
@@ -83,7 +84,7 @@ def submit():
 @quiz_bp.route('/quiz/settings/',methods=['GET','POST'])
 @parent_required
 def settings():
-    kids=children(session['user_id']);cid=int(request.values.get('child_id') or (kids[0]['user_id'] if kids else 0))
+    kids=children(session['user_id']);cid=child_id_or_400(request.values,kids)
     if not owns(session['user_id'],cid):return ('Forbidden',403)
     if request.method=='POST':
         try:f=int(request.form.get('quiz_frequency',4))
@@ -96,7 +97,7 @@ def settings():
 @quiz_bp.route('/parent/quiz-report/')
 @parent_required
 def report():
-    kids=children(session['user_id']);cid=int(request.args.get('child_id') or (kids[0]['user_id'] if kids else 0))
+    kids=children(session['user_id']);cid=child_id_or_400(request.args,kids)
     if not owns(session['user_id'],cid):return ('Forbidden',403)
     rows=fetch_all('SELECT a.*,q.question,q.category FROM child_quiz_attempts a JOIN quizzes q ON q.quiz_id=a.quiz_id WHERE a.child_id=%s ORDER BY attempted_at DESC',(cid,))
     total=len(rows);correct=sum(1 for r in rows if r.get('is_correct'));wrong=total-correct
@@ -226,19 +227,38 @@ def api_feed_quiz_answer():
 def api_feed_quiz_explain(quiz_id):
     """Provides kid-friendly explanation for an incorrect answer."""
     selected = (request.args.get('selected') or (request.get_json(silent=True) or {}).get('selected') or '').strip()
-    q = fetch_one('SELECT * FROM quizzes WHERE quiz_id=%s', (quiz_id,))
+    cid = session['user_id']
+    # Only the child's current latched quiz or one they already attempted.
+    allowed = False
+    try:
+        state = feed_quiz_state(cid)
+        allowed = bool(state.get('quiz_id')) and int(state['quiz_id']) == int(quiz_id)
+    except Exception:
+        allowed = False
+    if not allowed:
+        allowed = bool(fetch_one(
+            'SELECT 1 FROM child_quiz_attempts WHERE child_id=%s AND quiz_id=%s LIMIT 1', (cid, quiz_id)
+        ))
+    q = fetch_one('SELECT * FROM quizzes WHERE quiz_id=%s', (quiz_id,)) if allowed else None
     if not q:
         return jsonify(error='quiz not found'), 404
-    from services.ai import get_ai_client
-    client = get_ai_client()
-    from quiz.service import age_group
-    g = age_group(session['user_id'])
-    res = client.explain_quiz_mistake(q['question'], selected or 'Selected option', q['correct_answer'], g)
-    return jsonify(
-        explanation=res.kid_friendly_explanation,
-        encouragement=res.encouragement,
-        fun_fact=res.fun_fact
-    )
+    try:
+        from services.ai import get_ai_client
+        client = get_ai_client()
+        from quiz.service import age_group
+        g = age_group(cid)
+        res = client.explain_quiz_mistake(q['question'], selected or 'Selected option', q['correct_answer'], g)
+        return jsonify(
+            explanation=res.kid_friendly_explanation,
+            encouragement=res.encouragement,
+            fun_fact=res.fun_fact
+        )
+    except Exception:
+        return jsonify(
+            explanation=f"The correct answer is: {q['correct_answer']}. Keep trying, you are learning!",
+            encouragement='Great effort! Mistakes help us learn.',
+            fun_fact=''
+        )
 
 @quiz_bp.route('/learning/')
 @child_required
@@ -285,7 +305,7 @@ def complete_challenge(challenge_id):
 @quiz_bp.route('/parent/learning-report/')
 @parent_required
 def learning_report():
-    kids=children(session['user_id']);cid=int(request.args.get('child_id') or (kids[0]['user_id'] if kids else 0))
+    kids=children(session['user_id']);cid=child_id_or_400(request.args,kids)
     if not owns(session['user_id'],cid):return ('Forbidden',403)
     rows=fetch_all('''SELECT a.*,c.title,c.challenge_type,c.points FROM learning_challenge_attempts a
       JOIN learning_challenges c ON c.challenge_id=a.challenge_id WHERE a.child_id=%s ORDER BY a.completed_at DESC''',(cid,))
