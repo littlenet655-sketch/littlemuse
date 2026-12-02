@@ -133,7 +133,9 @@ def test_send_and_list_paths_mark_and_snippet_only_allowed():
     assert "if final_action=='REVIEW':parent_notify(" in src
     assert "else:notify(child_id,'MESSAGE'" in src
     # Conversation-list last message snippet ignores pending/review messages.
-    assert "WHERE conversation_id = %s AND moderation_status = 'ALLOWED'" in src
+    # The inbox picks the last message with a LATERAL join; either form must filter to ALLOWED only.
+    assert ("WHERE conversation_id = %s AND moderation_status = 'ALLOWED'" in src
+            or "m.conversation_id = c.conversation_id AND m.moderation_status = 'ALLOWED'" in src)
     # Opening a chat marks only ALLOWED messages seen (no phantom unread flip).
     assert "AND receiver_child_id=%s AND moderation_status=\\'ALLOWED\\'" in src
 
