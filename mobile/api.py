@@ -2490,7 +2490,7 @@ def register_mobile_api(bp):
         if not post:
             return jsonify(error="post_not_found"), 404
         if post["child_id"] != uid and not can_interact(uid, post["child_id"]):
-            return jsonify(error="approved_connection_required"), 403
+            return jsonify(error="approved_connection_required", message="You can like posts from your approved friends only."), 403
         exists = fetch_one("SELECT 1 FROM likes WHERE post_id=%s AND child_id=%s", (post_id, uid))
         if exists:
             execute("DELETE FROM likes WHERE post_id=%s AND child_id=%s", (post_id, uid))

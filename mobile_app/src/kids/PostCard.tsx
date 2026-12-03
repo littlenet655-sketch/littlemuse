@@ -366,17 +366,6 @@ export function PostCard({
             ) : null}
           </View>
         </Pressable>
-        {onNotInterested ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Not interested"
-            onPress={onNotInterested}
-            hitSlop={8}
-            style={styles.dismiss}
-          >
-            <Feather name="eye-off" size={18} color={colors.muted} />
-          </Pressable>
-        ) : null}
         {isOwn ? (
           <Pressable
             accessibilityRole="button"

@@ -297,7 +297,7 @@ export function PostDetailScreen({ route, navigation }: ChildScreenProps<'PostDe
       const all = [...res.followers, ...res.following] as typeof recipients;
       setRecipients(all.filter((p, i, list) => Number(p.user_id ?? p.child_id) && list.findIndex((x) => Number(x.user_id ?? x.child_id) === Number(p.user_id ?? p.child_id)) === i));
       setShareOpen(true);
-    } catch (err) { setShareError(err instanceof Error ? err.message : 'Could not load friends.'); }
+    } catch (err) { setShareError(err instanceof Error ? err.message : 'Could not load friends.'); setShareOpen(true); }
   }
 
   return (
