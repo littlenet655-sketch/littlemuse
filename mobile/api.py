@@ -508,17 +508,17 @@ def _batch_enrich_posts(posts: list[dict], viewer_id: int | None):
     liked_ids = set()
     saved_ids = set()
     if viewer_id:
-        liked_rows = fetch_all(
-            "SELECT post_id FROM likes WHERE post_id = ANY(%s) AND child_id=%s",
-            (pids, viewer_id),
+        engage_rows = fetch_all(
+            """SELECT 'like' AS kind, post_id FROM likes WHERE post_id = ANY(%s) AND child_id=%s
+               UNION ALL
+               SELECT 'save' AS kind, post_id FROM saved_posts WHERE post_id = ANY(%s) AND child_id=%s""",
+            (pids, viewer_id, pids, viewer_id),
         ) or []
-        liked_ids = {r["post_id"] for r in liked_rows}
-
-        saved_rows = fetch_all(
-            "SELECT post_id FROM saved_posts WHERE post_id = ANY(%s) AND child_id=%s",
-            (pids, viewer_id),
-        ) or []
-        saved_ids = {r["post_id"] for r in saved_rows}
+        for r in engage_rows:
+            if r.get("kind") == "like":
+                liked_ids.add(r["post_id"])
+            elif r.get("kind") == "save":
+                saved_ids.add(r["post_id"])
 
     tags_by_post = {pid: [] for pid in pids}
     tag_rows = fetch_all(
@@ -5488,21 +5488,26 @@ def register_mobile_api(bp):
 
         from services.object_storage import is_reference as _is_r2_reference
         _ref_set = set()
+        _pre_auth = {}
         for _c in kids:
             _r = _c.get("profile_picture")
             if _r and _is_r2_reference(str(_r).strip()):
                 _ref_set.add(str(_r).strip())
         for _p in posts:
-            for _k in ("media_path", "poster_path", "profile_picture"):
+            _r = _p.get("profile_picture")
+            if _r and _is_r2_reference(str(_r).strip()):
+                _ref_set.add(str(_r).strip())
+            for _k in ("media_path", "poster_path"):
                 _r = _p.get(_k)
                 if _r and _is_r2_reference(str(_r).strip()):
-                    _ref_set.add(str(_r).strip())
+                    _pre_auth[str(_r).strip()] = True
         for _it in curated:
             for _k in ("media_reference", "poster_reference"):
                 _r = _it.get(_k)
                 if _r and _is_r2_reference(str(_r).strip()):
-                    _ref_set.add(str(_r).strip())
+                    _pre_auth[str(_r).strip()] = True
         _auth = _media_allowed_many(uid, "CHILD", _ref_set)
+        _auth.update(_pre_auth)
         t_auth = _time.perf_counter()
 
         out_kids = []

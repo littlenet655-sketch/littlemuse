@@ -111,32 +111,34 @@ def hydrate_curated_engagement(child_id: int, items: list[dict[str, Any]]) -> li
     ids = sorted({int(item["source_id"]) for item in items if item.get("source_type") == "CURATED"})
     if not ids:
         return items
-    counts = fetch_all(
-        """SELECT source_id,COUNT(*) AS n FROM content_reactions
-           WHERE source_type='CURATED' AND reaction_type='LIKE' AND source_id=ANY(%s)
+    rows = fetch_all(
+        """SELECT source_id,
+                  COUNT(*) FILTER (WHERE kind = 'LIKE') AS n,
+                  BOOL_OR(kind = 'MY_LIKE') AS viewer_liked,
+                  BOOL_OR(kind = 'MY_SAVE') AS viewer_saved
+           FROM (
+             SELECT source_id, 'LIKE' AS kind FROM content_reactions
+              WHERE source_type='CURATED' AND reaction_type='LIKE' AND source_id=ANY(%s)
+             UNION ALL
+             SELECT source_id, 'MY_LIKE' AS kind FROM content_reactions
+              WHERE child_id=%s AND source_type='CURATED' AND reaction_type='LIKE' AND source_id=ANY(%s)
+             UNION ALL
+             SELECT source_id, 'MY_SAVE' AS kind FROM content_saves
+              WHERE child_id=%s AND source_type='CURATED' AND source_id=ANY(%s)
+           ) t
            GROUP BY source_id""",
-        (ids,),
-    )
-    liked = fetch_all(
-        """SELECT source_id FROM content_reactions
-           WHERE child_id=%s AND source_type='CURATED' AND reaction_type='LIKE' AND source_id=ANY(%s)""",
-        (child_id, ids),
-    )
-    saved = fetch_all(
-        """SELECT source_id FROM content_saves
-           WHERE child_id=%s AND source_type='CURATED' AND source_id=ANY(%s)""",
-        (child_id, ids),
-    )
+        (ids, child_id, ids, child_id, ids),
+    ) or []
     # Be defensive at this enrichment boundary: feed rendering must still
     # succeed if an engagement query is unavailable/malformed in a partial
     # migration or a test double. Missing engagement rows mean zero/false;
     # publication, age, Parent Mode and safety eligibility are unchanged.
     count_map = {
         int(row["source_id"]): int(row.get("n") or 0)
-        for row in counts if row.get("source_id") is not None
+        for row in rows if row.get("source_id") is not None
     }
-    liked_ids = {int(row["source_id"]) for row in liked if row.get("source_id") is not None}
-    saved_ids = {int(row["source_id"]) for row in saved if row.get("source_id") is not None}
+    liked_ids = {int(row["source_id"]) for row in rows if row.get("source_id") is not None and row.get("viewer_liked")}
+    saved_ids = {int(row["source_id"]) for row in rows if row.get("source_id") is not None and row.get("viewer_saved")}
     for item in items:
         if item.get("source_type") != "CURATED":
             continue
