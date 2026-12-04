@@ -432,8 +432,8 @@ export function FeedScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
 }
 
 const styles = StyleSheet.create({
-  trayWrap: { marginTop: spacing.xs, marginBottom: spacing.sm },
-  trayContent: { gap: 12, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  trayWrap: { marginTop: 2, marginBottom: 0 },
+  trayContent: { gap: 12, paddingHorizontal: spacing.md, paddingVertical: 6 },
   trayCell: { alignItems: 'center', width: 72 },
   trayName: { marginTop: 5, fontSize: 12, color: colors.muted, fontWeight: '600', maxWidth: 72, textAlign: 'center' },
   plusBadge: {
@@ -454,7 +454,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderColor: colors.line,
     paddingHorizontal: spacing.md,
-    marginTop: spacing.xs,
+    marginTop: 0,
     backgroundColor: colors.surface,
   },
   tabHit: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', gap: 4 },

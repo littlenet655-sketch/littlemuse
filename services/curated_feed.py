@@ -611,8 +611,14 @@ def get_or_create_feed_session(
             )
 
         ordered = sorted(pool, key=_recency)
-        offset = _rotation_offset(child_id, len(ordered))
-        rotated = ordered[offset:] + ordered[:offset]
+        if len(ordered) > 5:
+            import random
+
+            random.shuffle(ordered)
+            rotated = ordered
+        else:
+            offset = _rotation_offset(child_id, len(ordered))
+            rotated = ordered[offset:] + ordered[:offset]
         diversified = apply_category_diversity(rotated, max_consecutive=2)
 
     # Deduplicate within session
