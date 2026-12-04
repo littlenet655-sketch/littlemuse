@@ -371,6 +371,10 @@ def _child_gate(feature: str | None = None, *, record_usage: bool = True):
                 heartbeat(key)
             except Exception:
                 pass
+    if not demo_unlimited:
+        from services.request_cache import memo as _req_memo
+
+        _req_memo(("child_surface_open", uid, None), lambda: True)
     return None
 
 def _asset_url(reference, viewer_id=None, viewer_role=None, auth_decisions=None):
@@ -5446,9 +5450,13 @@ def register_mobile_api(bp):
     @bp.route("/api/mobile/v2/kids/discover")
     @_require_mobile("CHILD")
     def mobile_kids_discover_v2():
+        import time as _time
+
+        t0 = _time.perf_counter()
         gate = _child_gate("discover")
         if gate:
             return gate
+        t_gate = _time.perf_counter()
         uid = int(g.mobile_user["user_id"])
         q = str(request.args.get("q") or "").strip()
         if q and scan_pii(q).get("detected"):
@@ -5456,6 +5464,7 @@ def register_mobile_api(bp):
 
         kids = discoverable_children(uid, q.lstrip("#") if q and not q.startswith("#") else None, 30)
         rel_map = batch_relationship_states(uid, [child.get("user_id") for child in kids])
+        t_kids = _time.perf_counter()
 
         # Content search uses the public safe pool (approved posts visible to
         # every child, subject to age/category/block/mute). Person discovery
@@ -5465,6 +5474,7 @@ def register_mobile_api(bp):
         else:
             posts = discoverable_posts(uid, False, 30, 0)
         _batch_enrich_posts(posts, uid)
+        t_posts = _time.perf_counter()
 
         curated = search_curated_content(uid, q, limit=20) if q else []
         if not q:
@@ -5474,6 +5484,7 @@ def register_mobile_api(bp):
             from services.curated_feed import fetch_curated_candidates
 
             curated = fetch_curated_candidates(uid, "FEED", 20)
+        t_curated = _time.perf_counter()
 
         from services.object_storage import is_reference as _is_r2_reference
         _ref_set = set()
@@ -5492,6 +5503,7 @@ def register_mobile_api(bp):
                 if _r and _is_r2_reference(str(_r).strip()):
                     _ref_set.add(str(_r).strip())
         _auth = _media_allowed_many(uid, "CHILD", _ref_set)
+        t_auth = _time.perf_counter()
 
         out_kids = []
         for child in kids:
@@ -5509,11 +5521,27 @@ def register_mobile_api(bp):
             if item.get("poster_reference"):
                 item["poster_url"] = _asset_url(item["poster_reference"], auth_decisions=_auth)
 
-        return jsonify(
+        include_hashtags = q.startswith("#") or request.args.get("include_hashtags") == "1"
+        hashtags = _clean(visible_hashtags(uid, q, 10)) if include_hashtags else []
+        t_hashtags = _time.perf_counter()
+
+        resp = jsonify(
             ok=True,
             pii_warning=False,
             children=out_kids,
             posts=[_post_json(p, uid, auth_decisions=_auth) for p in posts],
-            hashtags=_clean(visible_hashtags(uid, q, 10)),
+            hashtags=hashtags,
             curated=_clean(curated),
         )
+        t_end = _time.perf_counter()
+        resp.headers["Server-Timing"] = (
+            f"gate;dur={(t_gate-t0)*1000:.1f},"
+            f"kids;dur={(t_kids-t_gate)*1000:.1f},"
+            f"posts;dur={(t_posts-t_kids)*1000:.1f},"
+            f"curated;dur={(t_curated-t_posts)*1000:.1f},"
+            f"auth;dur={(t_auth-t_curated)*1000:.1f},"
+            f"hashtags;dur={(t_hashtags-t_auth)*1000:.1f},"
+            f"serialize;dur={(t_end-t_hashtags)*1000:.1f},"
+            f"total;dur={(t_end-t0)*1000:.1f}"
+        )
+        return resp

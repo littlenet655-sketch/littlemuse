@@ -219,9 +219,9 @@ export function DiscoverScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
   const reelsKey = useMemo(() => ['kids', 'discover-reels', token], [token]);
   const reelsQuery = useQuery({
     queryKey: reelsKey,
-    enabled: Boolean(session) && kind === 'Reels',
+    enabled: Boolean(session) && (kind === 'Reels' || !query.isPending),
     staleTime: 30_000,
-    queryFn: ({ signal }) => fetchReelsV2(session!.token, 0, 30, undefined, signal),
+    queryFn: ({ signal }) => fetchReelsV2(session!.token, 0, 15, undefined, signal),
   });
   const reels: ExploreGridItem[] = useMemo(
     () => (reelsQuery.data?.items ?? []).map((item: FeedItem) => ({
@@ -243,6 +243,7 @@ export function DiscoverScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: kidsKeys.discover(debounced) }),
         queryClient.invalidateQueries({ queryKey: kidsKeys.reels }),
+        queryClient.invalidateQueries({ queryKey: ['kids', 'discover-reels'] }),
       ]);
     } finally {
       setRefreshing(false);
