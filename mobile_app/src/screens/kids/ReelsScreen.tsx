@@ -447,6 +447,12 @@ export function ReelsScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
   }, [session?.user?.quiz_required]);
 
   useEffect(() => {
+    if (!quizDue && focused && feed.error instanceof ApiError && feed.error.code === 'quiz_required' && !feed.loading && !feed.refreshing) {
+      feed.retry();
+    }
+  }, [quizDue, focused, feed.error, feed.loading, feed.refreshing, feed.retry]);
+
+  useEffect(() => {
     if (!quizDue) {
       quizNavigationRef.current = false;
       setPaused(false);
@@ -970,8 +976,8 @@ const styles = StyleSheet.create({
     textShadowRadius: 3,
   },
   cameraBtn: {
-    width: 40,
-    height: 40,
+    width: 48,
+    height: 48,
     justifyContent: 'center',
     alignItems: 'flex-end',
   },

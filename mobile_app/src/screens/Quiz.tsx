@@ -5,7 +5,8 @@ import { answerQuiz, fetchQuiz } from '../api/auth';
 import type { QuizItem } from '../api/auth';
 import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
-import { useIsOnline } from '../query/client';
+import { queryClient, useIsOnline } from '../query/client';
+import { kidsKeys } from '../query/keys';
 import { clearPendingDestination, loadPendingDestination, savePendingDestination } from '../auth/session';
 import { secureStoreBackend } from '../auth/storage';
 import type { ChildScreenProps, ChildStackParamList } from '../navigation/types';
@@ -155,6 +156,7 @@ export function QuizScreen({ navigation, route }: ChildScreenProps<'Quiz'>) {
       const stored = await loadPendingDestination(secureStoreBackend);
       const destination = resolveQuizDestination(stored);
       await clearPendingDestination(secureStoreBackend);
+      await queryClient.invalidateQueries({ queryKey: kidsKeys.reels });
       if (params.returnTo === 'ReelsTab' && navigation.canGoBack()) navigation.goBack();
       else navigation.reset({ index: 0, routes: [{ name: destination }] });
     } catch (err) {
