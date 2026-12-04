@@ -176,6 +176,8 @@ def normalize_social_item(row: dict[str, Any]) -> dict[str, Any]:
         "moderation_status": str(row.get("moderation_status") or "ALLOWED"),
         "processing_status": str(row.get("processing_status") or "ALLOWED"),
         "likes": int(row.get("likes") or 0),
+        "viewer_liked": bool(row.get("viewer_liked", False)),
+        "viewer_saved": bool(row.get("viewer_saved", False)),
         "comments_count": int(row.get("comments_count") or 0),
         "comments_enabled": bool(row.get("comments_enabled", True)) and bool(row.get("owner_allows_comments", True)),
         "ranking_metadata": {
@@ -500,6 +502,12 @@ def _filter_feed_mode(items: list[dict[str, Any]], mode: str) -> list[dict[str, 
             and bool((it.get("ranking_metadata") or {}).get("is_following"))
         ]
     if mode_clean == "learn":
+        # Children's own video clips are not lessons, whatever category they carry.
+        items = [
+            it for it in items
+            if not (it.get("source_type") == "SOCIAL" and (
+                it.get("is_reel") or str(it.get("media_reference") or "").lower().endswith(".mp4")))
+        ]
         edu_cats = {"Science", "Math", "Technology", "Nature", "Books", "Coding", "General Knowledge", "Education", "Art"}
         return [it for it in items if it.get("source_type") == "CURATED" or it.get("category") in edu_cats]
     return list(items)
@@ -685,13 +693,15 @@ def _materialize_session_items(raw_items: list[dict[str, Any]], child_id: int, s
             """SELECT p.*, u.full_name, cp.profile_picture,
                  (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.post_id) AS likes,
                  (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.post_id AND c.moderation_status = 'ALLOWED') AS comments_count,
-                 COALESCE(pcs.allow_comments, TRUE) AS owner_allows_comments
+                 COALESCE(pcs.allow_comments, TRUE) AS owner_allows_comments,
+                 EXISTS(SELECT 1 FROM likes vl WHERE vl.post_id = p.post_id AND vl.child_id = %s) AS viewer_liked,
+                 EXISTS(SELECT 1 FROM saved_posts vs WHERE vs.post_id = p.post_id AND vs.child_id = %s) AS viewer_saved
                FROM posts p
                JOIN users u ON u.user_id = p.child_id
                LEFT JOIN child_profiles cp ON cp.child_id = p.child_id
                LEFT JOIN parent_control_settings pcs ON pcs.child_id = p.child_id
                WHERE p.post_id = ANY(%s) AND p.moderation_status = 'ALLOWED' AND p.is_safe = TRUE""",
-            (social_ids,),
+            (child_id, child_id, social_ids),
         )
         social_map = {int(r["post_id"]): normalize_social_item(r) for r in s_rows}
 
