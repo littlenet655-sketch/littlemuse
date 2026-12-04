@@ -420,7 +420,7 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
   // loading spinner — show a recoverable state with a way back.
   if (!peerId) {
     return (
-      <Screen>
+      <Screen hasNativeHeader={false}>
         <EmptyState
           title="Chat unavailable"
           body="We couldn't open this conversation because it is missing its details. Go back and choose it again."
@@ -429,11 +429,11 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
       </Screen>
     );
   }
-  if (loading) return <Screen><LoadingState message="Loading chat…" /></Screen>;
-  if (error instanceof ApiError && error.code === 'disabled_by_parent') return <Screen><DisabledFeature feature="Messages" /></Screen>;
+  if (loading) return <Screen hasNativeHeader={false}><LoadingState message="Loading chat…" /></Screen>;
+  if (error instanceof ApiError && error.code === 'disabled_by_parent') return <Screen hasNativeHeader={false}><DisabledFeature feature="Messages" /></Screen>;
   if (error instanceof ApiError && error.status === 403) {
     return (
-      <Screen>
+      <Screen hasNativeHeader={false}>
         <EmptyState
           title="Chat unavailable"
           body="You can message after both families approve this friendship. If the friendship was removed, this chat is closed."
@@ -442,13 +442,13 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
       </Screen>
     );
   }
-  if (error && !messages.length) return <Screen><GateNotice error={error} /><ErrorState message="Could not load this chat." onRetry={() => void load('first')} /></Screen>;
+  if (error && !messages.length) return <Screen hasNativeHeader={false}><GateNotice error={error} /><ErrorState message="Could not load this chat." onRetry={() => void load('first')} /></Screen>;
 
   const peerName = String(peer.full_name ?? peer.username ?? 'Chat');
   const peerInitial = (peerName.trim().charAt(0) || '?').toUpperCase();
 
   return (
-    <Screen>
+    <Screen hasNativeHeader={false}>
       {/* Android uses softwareKeyboardLayoutMode="resize" (see app.json), so
           the window already shrinks for the keyboard — a padding-mode
           KeyboardAvoidingView would double-offset the input. iOS keeps it. */}

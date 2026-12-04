@@ -174,7 +174,7 @@ export function ReelPlayer({
       <NativeVideoView
         player={player}
         style={StyleSheet.absoluteFill}
-        contentFit="cover"
+        contentFit="contain"
         nativeControls={false}
         onFirstFrameRender={handleFirstFrameRender}
       />
@@ -184,7 +184,7 @@ export function ReelPlayer({
         <Image
           source={{ uri: posterUri }}
           style={StyleSheet.absoluteFill}
-          contentFit="cover"
+          contentFit="contain"
           cachePolicy="memory-disk"
           accessibilityLabel="Reel poster"
         />
