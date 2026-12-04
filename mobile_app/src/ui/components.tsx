@@ -393,7 +393,7 @@ const styles = StyleSheet.create({
   button: {
     backgroundColor: colors.brand,
     borderRadius: 12,
-    minHeight: 46,
+    minHeight: 48,
     paddingHorizontal: spacing.lg,
     paddingVertical: 12,
     alignItems: 'center',
@@ -424,6 +424,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E5E7EB',
     borderRadius: 12,
+    minHeight: 48,
     paddingHorizontal: 14,
     paddingVertical: 11,
     fontSize: 15,

@@ -449,7 +449,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    minHeight: 44,
+    minHeight: 48,
     paddingVertical: 9,
     borderRadius: radius.pill,
   },
@@ -476,6 +476,8 @@ const styles = StyleSheet.create({
     color: colors.brand,
   },
   linkHit: {
+    minHeight: 48,
+    justifyContent: 'center',
     paddingVertical: 10,
     paddingHorizontal: 12,
   },

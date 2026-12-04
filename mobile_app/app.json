@@ -8,7 +8,7 @@
     "icon": "./assets/app_logo.png",
     "android": {
       "package": "com.littlenet.app",
-      "versionCode": 3,
+      "versionCode": 4,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/app_logo.png",

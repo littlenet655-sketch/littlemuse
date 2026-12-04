@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Image,
+  StatusBar,
   StyleSheet,
 } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
@@ -82,6 +83,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
+      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
       <QueryProvider>
         <AuthProvider>
           {/* Render the navigator immediately — it handles its own loading state.
