@@ -53,6 +53,7 @@
       ],
       "./plugins/parent-device-auth",
       "./plugins/withCleartextDisabled",
+      "./plugins/withCompactAndroidBuild",
       "expo-image",
       [
         "expo-notifications",
