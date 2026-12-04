@@ -5456,15 +5456,6 @@ def register_mobile_api(bp):
 
         kids = discoverable_children(uid, q.lstrip("#") if q and not q.startswith("#") else None, 30)
         rel_map = batch_relationship_states(uid, [child.get("user_id") for child in kids])
-        out_kids = []
-        for child in kids:
-            row = dict(child)
-            row["avatar_url"] = _asset_url(row.get("profile_picture"))
-            cid = int(row["user_id"])
-            row["is_following"] = rel_map.get(cid, {}).get("is_following", False)
-            row["is_pending"] = rel_map.get(cid, {}).get("is_pending", False)
-            row.pop("profile_picture", None)
-            out_kids.append(_clean(row))
 
         # Content search uses the public safe pool (approved posts visible to
         # every child, subject to age/category/block/mute). Person discovery
@@ -5473,6 +5464,7 @@ def register_mobile_api(bp):
             posts = search_visible_posts(uid, q, 30)
         else:
             posts = discoverable_posts(uid, False, 30, 0)
+        _batch_enrich_posts(posts, uid)
 
         curated = search_curated_content(uid, q, limit=20) if q else []
         if not q:
@@ -5482,17 +5474,46 @@ def register_mobile_api(bp):
             from services.curated_feed import fetch_curated_candidates
 
             curated = fetch_curated_candidates(uid, "FEED", 20)
+
+        from services.object_storage import is_reference as _is_r2_reference
+        _ref_set = set()
+        for _c in kids:
+            _r = _c.get("profile_picture")
+            if _r and _is_r2_reference(str(_r).strip()):
+                _ref_set.add(str(_r).strip())
+        for _p in posts:
+            for _k in ("media_path", "poster_path", "profile_picture"):
+                _r = _p.get(_k)
+                if _r and _is_r2_reference(str(_r).strip()):
+                    _ref_set.add(str(_r).strip())
+        for _it in curated:
+            for _k in ("media_reference", "poster_reference"):
+                _r = _it.get(_k)
+                if _r and _is_r2_reference(str(_r).strip()):
+                    _ref_set.add(str(_r).strip())
+        _auth = _media_allowed_many(uid, "CHILD", _ref_set)
+
+        out_kids = []
+        for child in kids:
+            row = dict(child)
+            row["avatar_url"] = _asset_url(row.get("profile_picture"), auth_decisions=_auth)
+            cid = int(row["user_id"])
+            row["is_following"] = rel_map.get(cid, {}).get("is_following", False)
+            row["is_pending"] = rel_map.get(cid, {}).get("is_pending", False)
+            row.pop("profile_picture", None)
+            out_kids.append(_clean(row))
+
         for item in curated:
             if item.get("media_reference"):
-                item["media_url"] = _asset_url(item["media_reference"])
+                item["media_url"] = _asset_url(item["media_reference"], auth_decisions=_auth)
             if item.get("poster_reference"):
-                item["poster_url"] = _asset_url(item["poster_reference"])
+                item["poster_url"] = _asset_url(item["poster_reference"], auth_decisions=_auth)
 
         return jsonify(
             ok=True,
             pii_warning=False,
             children=out_kids,
-            posts=[_post_json(p, uid) for p in posts],
+            posts=[_post_json(p, uid, auth_decisions=_auth) for p in posts],
             hashtags=_clean(visible_hashtags(uid, q, 10)),
             curated=_clean(curated),
         )

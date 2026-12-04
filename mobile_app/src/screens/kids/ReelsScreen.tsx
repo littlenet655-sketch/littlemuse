@@ -161,11 +161,7 @@ const ReelCell = memo(function ReelCell({
         />
       </View>
 
-      {/* Bottom readability gradient — two stacked scrims, no new deps */}
-      <View style={styles.bottomScrim} pointerEvents="none">
-        <View style={styles.bottomScrimUpper} />
-        <View style={styles.bottomScrimLower} />
-      </View>
+      {/* Bottom text relies on textShadow for readability without dark stacked scrim bands */}
 
       {/* Pause Indicator overlay in center */}
       {paused && index === activeIndex ? (
@@ -990,23 +986,6 @@ const styles = StyleSheet.create({
     position: 'relative',
     backgroundColor: '#000000',
     overflow: 'hidden',
-  },
-  // Subtle dark gradient behind the bottom caption area for readability:
-  // two stacked semi-transparent scrims give the fading look without new deps.
-  bottomScrim: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 5,
-  },
-  bottomScrimUpper: {
-    height: 100,
-    backgroundColor: 'rgba(0,0,0,0.15)',
-  },
-  bottomScrimLower: {
-    height: 140,
-    backgroundColor: 'rgba(0,0,0,0.35)',
   },
   pauseOverlay: {
     ...StyleSheet.absoluteFill,
