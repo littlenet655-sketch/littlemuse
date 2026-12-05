@@ -159,7 +159,7 @@ def backfill_missing_avatars() -> dict:
     for idx, row in enumerate(child_rows):
         ref = refs[idx % len(refs)]
         execute(
-            "UPDATE child_profiles SET profile_picture=%s, avatar_moderation_status='ALLOWED', updated_at=NOW() WHERE child_id=%s",
+            "UPDATE child_profiles SET profile_picture=%s, updated_at=NOW() WHERE child_id=%s",
             (ref, int(row["child_id"])),
         )
         updated_children += 1
