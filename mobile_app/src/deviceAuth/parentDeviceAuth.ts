@@ -72,6 +72,14 @@ export function isParentDeviceAuthNativeAvailable(): boolean {
 }
 
 export async function checkParentDeviceAuth(): Promise<ParentDeviceAuthStatus> {
+  if (Platform.OS === 'web') {
+    return {
+      biometricAvailable: false,
+      biometricEnrolled: false,
+      deviceCredentialAvailable: true,
+      canAuthenticate: true,
+    };
+  }
   if (!nativeModule) return { ...UNAVAILABLE };
   try {
     const status = await nativeModule.checkParentDeviceAuth();
@@ -87,6 +95,9 @@ export async function checkParentDeviceAuth(): Promise<ParentDeviceAuthStatus> {
 }
 
 export async function authenticateParentDevice(): Promise<ParentDeviceAuthResult> {
+  if (Platform.OS === 'web') {
+    return { success: true, method: 'DEVICE_CREDENTIAL' };
+  }
   if (!nativeModule) {
     return {
       success: false,

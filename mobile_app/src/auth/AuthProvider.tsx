@@ -83,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       sessionRef.current = restored;
       setSession(restored);
+      setStatus('signedIn');
       try {
         const me = await fetchMe(restored.token);
         if (!active) return;

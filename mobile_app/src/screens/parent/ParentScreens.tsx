@@ -46,6 +46,26 @@ import { colors, radius, spacing, type } from '../../ui/tokens';
 
 type FeatherIconName = keyof typeof Feather.glyphMap;
 
+function confirmOrAlert(title: string, message: string, onConfirm?: () => void, confirmLabel = 'Confirm'): void {
+  if (Platform.OS === 'web') {
+    if (onConfirm) {
+      const ok = typeof globalThis.confirm === 'function' ? globalThis.confirm(`${title}\n\n${message}`) : true;
+      if (ok) onConfirm();
+    } else if (typeof globalThis.alert === 'function') {
+      globalThis.alert(`${title}\n\n${message}`);
+    }
+    return;
+  }
+  if (onConfirm) {
+    Alert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: confirmLabel, style: 'destructive', onPress: onConfirm },
+    ]);
+  } else {
+    Alert.alert(title, message);
+  }
+}
+
 const MENU: {
   label: string;
   body: string;
@@ -816,16 +836,11 @@ export function ParentChildSummaryScreen({ navigation, route }: ParentScreenProp
   }
 
   function confirmRestart() {
-    Alert.alert(
+    confirmOrAlert(
       'Restart Child Session?',
       'This signs the child out on all devices and closes the current usage session. Their account and content stay intact.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Restart',
-          onPress: () => void doRestart(),
-        },
-      ],
+      () => void doRestart(),
+      'Restart',
     );
   }
 
@@ -846,17 +861,11 @@ export function ParentChildSummaryScreen({ navigation, route }: ParentScreenProp
   }
 
   function confirmResetSettings() {
-    Alert.alert(
+    confirmOrAlert(
       'Reset Child Settings?',
       'This restores feature permissions, quiet hours, quiz pacing and the daily screen-time limit to LittleNet defaults. Content is not deleted.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reset Settings',
-          style: 'destructive',
-          onPress: () => void doResetSettings(),
-        },
-      ],
+      () => void doResetSettings(),
+      'Reset Settings',
     );
   }
 
@@ -880,17 +889,11 @@ export function ParentChildSummaryScreen({ navigation, route }: ParentScreenProp
   }
 
   function confirmClearEverything() {
-    Alert.alert(
+    confirmOrAlert(
       'Clear Everything?',
       'This permanently deletes ALL of this child’s activity: posts, reels, stories, comments, likes, saves, follows, blocks, chats, quiz history, watch history, notifications and screen-time data. Settings return to defaults.\n\nKept: the child username, password and your family link. Safety and security records are retained.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear Everything',
-          style: 'destructive',
-          onPress: () => void doClearEverything(),
-        },
-      ],
+      () => void doClearEverything(),
+      'Clear Everything',
     );
   }
 
@@ -915,13 +918,11 @@ export function ParentChildSummaryScreen({ navigation, route }: ParentScreenProp
   }
 
   function confirmUnlink() {
-    Alert.alert(
+    confirmOrAlert(
       'Delete Child Account?',
       `This deactivates ${child?.full_name ?? 'your child'} and removes the family link. This does not silently erase retained safety/audit records.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete Account', style: 'destructive', onPress: () => void doUnlink() },
-      ],
+      () => void doUnlink(),
+      'Delete Account',
     );
   }
 
@@ -1413,13 +1414,11 @@ function ReviewImage({ imageUrl, token }: { imageUrl: string; token: string }) {
 
   function requestReveal() {
     if (!blurred) return;
-    Alert.alert(
+    confirmOrAlert(
       'Reveal this image?',
       'This image is in LittleNet’s private safety-review area. Reveal it only if you are comfortable viewing it.',
-      [
-        { text: 'Keep hidden', style: 'cancel' },
-        { text: 'Reveal', onPress: () => setRevealed(true) },
-      ],
+      () => setRevealed(true),
+      'Reveal',
     );
   }
 
@@ -1678,22 +1677,16 @@ function ExtensionRequestQueue({
               <Pressable
                 disabled={busy}
                 onPress={() => {
-                  Alert.alert(
+                  confirmOrAlert(
                     'Reject Request?',
                     `${r.child_name} asked for ${r.requested_minutes} more minutes. They will be told you said not right now.`,
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Reject',
-                        style: 'destructive',
-                        onPress: () => {
-                          void (async () => {
-                            if (await ensureParentAuthForAction())
-                              decide.mutate({ requestId: r.request_id, action: 'reject' });
-                          })();
-                        },
-                      },
-                    ],
+                    () => {
+                      void (async () => {
+                        if (await ensureParentAuthForAction())
+                          decide.mutate({ requestId: r.request_id, action: 'reject' });
+                      })();
+                    },
+                    'Reject',
                   );
                 }}
                 style={styles.extRejectBtn}
@@ -1905,21 +1898,15 @@ export function ParentScreenTimeScreen({ route }: ParentScreenProps<'ScreenTime'
               <Pressable
                 disabled={resetMutation.isPending || extendMutation.isPending}
                 onPress={() => {
-                  Alert.alert(
+                  confirmOrAlert(
                     'Reset Today’s Screen Time?',
                     `Reset screen time for ${child.full_name}? Today's usage will be set back to 0 minutes and Kids Mode will unlock immediately.`,
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Reset Now',
-                        style: 'destructive',
-                        onPress: () => {
-                          void (async () => {
-                            if (await ensureParentAuthForAction()) resetMutation.mutate();
-                          })();
-                        },
-                      },
-                    ],
+                    () => {
+                      void (async () => {
+                        if (await ensureParentAuthForAction()) resetMutation.mutate();
+                      })();
+                    },
+                    'Reset Now',
                   );
                 }}
                 style={styles.resetTimeBtn}
@@ -2656,13 +2643,11 @@ export function ParentSettingsScreen(_props: ParentScreenProps<'ParentSettings'>
   const { session, signOut } = useAuth();
 
   const handleLogout = () => {
-    Alert.alert(
+    confirmOrAlert(
       'Sign Out',
       'Are you sure you want to sign out of your parent account on this device?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Sign Out', style: 'destructive', onPress: () => void signOut() },
-      ]
+      () => void signOut(),
+      'Sign Out',
     );
   };
 

@@ -3,6 +3,17 @@
   "installCommand": "npm install",
   "buildCommand": "npx expo export --platform web --output-dir dist-web",
   "outputDirectory": "dist-web",
+  "headers": [
+    {
+      "source": "/_expo/static/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/(.*)",

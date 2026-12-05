@@ -57,7 +57,7 @@ function SplashOverlay({ onReady }: { onReady: () => void }) {
     }).start(() => setHidden(true));
   }, [status, opacity, onReady]);
 
-  if (hidden) return null;
+  if (Platform.OS === 'web' || hidden) return null;
 
   return (
     <Animated.View style={[styles.splash, { opacity }]} pointerEvents="none">
