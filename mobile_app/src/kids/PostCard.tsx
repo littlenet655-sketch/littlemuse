@@ -153,6 +153,7 @@ export function PostCard({
   // Hook runs unconditionally; the visibility gate below only affects rendering.
   const posterAspect = useRemoteAspect(isVideo ? item.poster_url : undefined, item.aspect_ratio);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [captionExpanded, setCaptionExpanded] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   // Per-post in-flight guard: rapid double-taps on like/save used to fire
@@ -382,14 +383,6 @@ export function PostCard({
         ) : null}
       </View>
       {deleteError ? <Text style={styles.deleteError}>{deleteError}</Text> : null}
-      {item.title ? <Text style={styles.title}>{item.title}</Text> : null}
-      {item.caption ? (
-        <Text style={styles.caption}>
-          <Text style={styles.captionUser}>{item.full_name ?? 'Friend'}</Text>
-          {'  '}
-          {item.caption}
-        </Text>
-      ) : null}
       {(isVideo || previewUrl) ? (
         <View style={styles.mediaWrap}>
           {isVideo ? (
@@ -485,12 +478,42 @@ export function PostCard({
             </Pressable>
           </View>
           <Text style={styles.likeCount}>{item.likes ?? 0} likes</Text>
-          {socialTarget && item.comments_enabled !== false && typeof item.comments_count === 'number' && item.comments_count > 0 ? (
-            <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`View ${item.comments_count} comments`}>
-              <Text style={styles.commentCount}>View all {item.comments_count} comments</Text>
-            </Pressable>
-          ) : null}
         </View>
+      ) : null}
+      {(item.title || item.caption) ? (
+        <Pressable
+          onPress={() => setCaptionExpanded((v) => !v)}
+          accessibilityRole="button"
+          accessibilityLabel={captionExpanded ? 'Collapse caption' : 'Expand caption'}
+        >
+          <Text style={styles.caption} numberOfLines={captionExpanded ? undefined : 2}>
+            <Text style={styles.captionUser}>{item.full_name ?? 'Friend'}</Text>
+            {'  '}
+            {item.title && item.caption && !item.caption.startsWith(item.title)
+              ? `${item.title}\n${item.caption}`
+              : (item.caption || item.title)}
+          </Text>
+          {!captionExpanded && ((item.caption?.length ?? 0) > 80 || Boolean(item.caption?.includes('\n')) || Boolean(item.caption?.includes('#'))) ? (
+            <Text style={styles.seeMore}>see more</Text>
+          ) : null}
+        </Pressable>
+      ) : null}
+      {engagement && socialTarget && item.comments_enabled !== false ? (
+        <Pressable
+          onPress={onOpen}
+          accessibilityRole="button"
+          accessibilityLabel={
+            typeof item.comments_count === 'number' && item.comments_count > 0
+              ? `View ${item.comments_count} comments`
+              : 'Add a comment'
+          }
+        >
+          <Text style={styles.commentCount}>
+            {typeof item.comments_count === 'number' && item.comments_count > 0
+              ? `View all ${item.comments_count} comments`
+              : 'Add a comment...'}
+          </Text>
+        </Pressable>
       ) : null}
       {longAgo(item.created_at) ? (
         <Text style={styles.timestamp}>{longAgo(item.created_at)}</Text>
@@ -547,8 +570,9 @@ const styles = StyleSheet.create({
   },
   safePillText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
   title: { marginTop: 8, color: colors.ink, fontSize: type.body, fontWeight: '800', paddingHorizontal: spacing.md },
-  caption: { marginTop: 8, color: colors.ink, fontSize: type.body, lineHeight: 20, paddingHorizontal: spacing.md },
+  caption: { marginTop: 6, color: colors.ink, fontSize: type.body, lineHeight: 20, paddingHorizontal: spacing.md },
   captionUser: { fontWeight: '800' },
+  seeMore: { color: colors.muted, fontSize: type.caption, fontWeight: '700', paddingHorizontal: spacing.md, marginTop: 2 },
   burst: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   burstHeart: { textShadowColor: 'rgba(0,0,0,0.45)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 10 },
   mediaTouch: { position: 'relative' },

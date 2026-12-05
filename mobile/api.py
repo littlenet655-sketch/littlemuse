@@ -1756,115 +1756,154 @@ def register_mobile_api(bp):
         data = _json_dict()
         text = str(data.get("message_text") or "").strip()
         client_message_id = str(data.get("client_message_id") or "").strip()[:64]
-        if client_message_id:
+        _idem_key = (uid, cid, client_message_id) if client_message_id else None
+        _idem_event = None
+        if _idem_key:
+            import threading as _threading
             import time as _time
             from flask import current_app
-            cache = getattr(current_app, "_chat_idempotency_cache", None)
-            if cache is None:
-                cache = {}
-                current_app._chat_idempotency_cache = cache
-            now_mono = _time.monotonic()
-            # Prune expired entries boundedly.
-            if len(cache) > 400:
-                for ck in [k for k, v in cache.items() if now_mono - v[0] > 120]:
-                    cache.pop(ck, None)
-            cached = cache.get((uid, cid, client_message_id))
-            if cached and now_mono - cached[0] <= 120:
-                return jsonify(cached[1])
-        reply_to_message_id = data.get("reply_to_message_id")
-        if reply_to_message_id is not None:
-            try:
-                reply_to_message_id = int(reply_to_message_id)
-            except (TypeError, ValueError):
-                return jsonify(error="invalid_reply_target"), 400
-            reply_target = fetch_one(
-                """SELECT child_message_id
-                   FROM child_messages
-                   WHERE child_message_id=%s
-                     AND conversation_id=%s
-                     AND is_deleted=FALSE
-                     AND moderation_status='ALLOWED'""",
-                (reply_to_message_id, cid),
-            )
-            if not reply_target:
-                return jsonify(error="reply_target_unavailable"), 404
-        if not text:
-            return jsonify(error="empty_message"), 400
-        if len(text) > Config.MAX_USER_TEXT_CHARS:
-            return jsonify(error="message_too_long"), 400
-        if not can_interact(uid, peer_id):
-            return jsonify(error="approved_connection_required"), 403
-        pii = scan_pii(text)
-        if pii.get("detected") and pii.get("policy_action") == "BLOCK":
-            parent_notify(uid, "MESSAGE_BLOCKED", "Blocked attempt to share phone/contact info", "/parent/safety/")
-            return jsonify(blocked=True, error="contact_sharing_blocked"), 400
-        signals, local_decision = evaluate(uid, "TEXT", text)
-        if local_decision.action == "BLOCK":
-            parent_notify(uid, "MESSAGE_BLOCKED", local_decision.reason, "/parent/safety/")
-            return jsonify(blocked=True, error="message_blocked", reason=local_decision.reason), 400
-        final_decision = local_decision
-        triggers = ("secret", "don't tell", "dont tell", "meet", "photo", "selfie", "private", "snap", "insta", "telegram", "phone", "number", "address", "alone")
-        recent = fetch_all("SELECT sender_child_id,message_text FROM child_messages WHERE conversation_id=%s ORDER BY sent_at DESC LIMIT 20", (cid,))
-        from safety.chat_context import contextual_chat_risk
-        context_risk = contextual_chat_risk(recent, text)
-        if local_decision.action == "REVIEW" or any(t in text.lower() for t in triggers) or context_risk["suspicious"]:
-            if context_risk["suspicious"] and local_decision.action == "ALLOW":
-                final_decision = Decision("REVIEW", 50.0, "multi-turn grooming pattern requires review")
-                signals["contextual_cue_families"] = context_risk["cue_families"]
-                signals["contextual_reason_code"] = context_risk["reason_code"]
-            try:
-                from services.ai import get_ai_client
+            lock = getattr(current_app, "_chat_idempotency_lock", None)
+            if lock is None:
+                lock = _threading.Lock()
+                current_app._chat_idempotency_lock = lock
+            wait_ev = None
+            with lock:
+                cache = getattr(current_app, "_chat_idempotency_cache", None)
+                if cache is None:
+                    cache = {}
+                    current_app._chat_idempotency_cache = cache
+                now_mono = _time.monotonic()
+                if len(cache) > 400:
+                    for ck in [k for k, v in cache.items() if now_mono - v[0] > 120]:
+                        cache.pop(ck, None)
+                entry = cache.get(_idem_key)
+                if entry and now_mono - entry[0] <= 120:
+                    if entry[1] is not None:
+                        return jsonify(entry[1])
+                    wait_ev = entry[2]
+                else:
+                    _idem_event = _threading.Event()
+                    cache[_idem_key] = (now_mono, None, _idem_event)
+            if wait_ev is not None:
+                # Shorter than the app's 60 s send timeout.
+                finished = wait_ev.wait(timeout=50)
+                with lock:
+                    done = (getattr(current_app, "_chat_idempotency_cache", None) or {}).get(_idem_key)
+                if done and done[1] is not None:
+                    return jsonify(done[1])
+                if not finished:
+                    # The first send is still running; sending again would duplicate it.
+                    return jsonify(error="still_sending", message="Still sending. Check the chat in a moment."), 409
 
-                ai = get_ai_client().evaluate_chat_safety(recent, uid, peer_id, text)
-                if ai.action == "BLOCK":
-                    parent_notify(uid, "MESSAGE_BLOCKED", f"AI detected {ai.primary_category}", "/parent/safety/")
-                    return jsonify(blocked=True, error="message_blocked", reason=ai.reason_code), 400
-                if ai.action == "REVIEW" and local_decision.action == "ALLOW":
-                    final_decision = Decision("REVIEW", max(float(local_decision.risk), float(ai.risk_score) * 100.0), f"contextual safety review: {ai.reason_code}")
-            except Exception:
-                final_decision = Decision("REVIEW", max(float(local_decision.risk), 50.0), "contextual safety unavailable")
-        row = execute(
-            """INSERT INTO child_messages(
-                   conversation_id,sender_child_id,receiver_child_id,message_type,
-                   message_text,reply_to_message_id,moderation_status
-               ) VALUES(%s,%s,%s,'TEXT',%s,%s,%s)
-               RETURNING child_message_id""",
-            (
-                cid,
-                uid,
-                peer_id,
-                text,
-                reply_to_message_id,
-                "ALLOWED" if final_decision.action == "ALLOW" else "REVIEW",
-            ),
-            returning=True,
-        )
-        record(uid, "MESSAGE", row["child_message_id"], signals, final_decision)
+        def _cleanup_inflight(stored_payload=None):
+            if not _idem_key:
+                return
+            import time as _time
+            from flask import current_app
+            lock = getattr(current_app, "_chat_idempotency_lock", None)
+            if lock:
+                with lock:
+                    cache = getattr(current_app, "_chat_idempotency_cache", None)
+                    if cache is not None:
+                        if stored_payload is not None:
+                            cache[_idem_key] = (_time.monotonic(), stored_payload, _idem_event)
+                        else:
+                            cur = cache.get(_idem_key)
+                            if cur and cur[1] is None and cur[2] is _idem_event:
+                                cache.pop(_idem_key, None)
+            if _idem_event is not None:
+                _idem_event.set()
+
+        _stored_payload = None
         try:
-            from services.analytics import capture as analytics_capture
-            analytics_capture(uid, "message_sent", {"status": final_decision.action})
-        except Exception:
-            pass
-        if final_decision.action == "REVIEW":
-            parent_notify(uid, "REVIEW_REQUIRED", "A message needs safety review", "/parent/safety/")
-        else:
-            sender_name = g.mobile_user.get('full_name') or 'A friend'
-            notify(peer_id, "MESSAGE", f"{sender_name} sent you a message", f"/chat/{uid}/", uid)
+            reply_to_message_id = data.get("reply_to_message_id")
+            if reply_to_message_id is not None:
+                try:
+                    reply_to_message_id = int(reply_to_message_id)
+                except (TypeError, ValueError):
+                    return jsonify(error="invalid_reply_target"), 400
+                reply_target = fetch_one(
+                    """SELECT child_message_id
+                       FROM child_messages
+                       WHERE child_message_id=%s
+                         AND conversation_id=%s
+                         AND is_deleted=FALSE
+                         AND moderation_status='ALLOWED'""",
+                    (reply_to_message_id, cid),
+                )
+                if not reply_target:
+                    return jsonify(error="reply_target_unavailable"), 404
+            if not text:
+                return jsonify(error="empty_message"), 400
+            if len(text) > Config.MAX_USER_TEXT_CHARS:
+                return jsonify(error="message_too_long"), 400
+            if not can_interact(uid, peer_id):
+                return jsonify(error="approved_connection_required"), 403
+            pii = scan_pii(text)
+            if pii.get("detected") and pii.get("policy_action") == "BLOCK":
+                parent_notify(uid, "MESSAGE_BLOCKED", "Blocked attempt to share phone/contact info", "/parent/safety/")
+                return jsonify(blocked=True, error="contact_sharing_blocked"), 400
+            signals, local_decision = evaluate(uid, "TEXT", text)
+            if local_decision.action == "BLOCK":
+                parent_notify(uid, "MESSAGE_BLOCKED", local_decision.reason, "/parent/safety/")
+                return jsonify(blocked=True, error="message_blocked", reason=local_decision.reason), 400
+            final_decision = local_decision
+            triggers = ("secret", "don't tell", "dont tell", "meet", "photo", "selfie", "private", "snap", "insta", "telegram", "phone", "number", "address", "alone")
+            recent = fetch_all("SELECT sender_child_id,message_text FROM child_messages WHERE conversation_id=%s ORDER BY sent_at DESC LIMIT 20", (cid,))
+            from safety.chat_context import contextual_chat_risk
+            context_risk = contextual_chat_risk(recent, text)
+            if local_decision.action == "REVIEW" or any(t in text.lower() for t in triggers) or context_risk["suspicious"]:
+                if context_risk["suspicious"] and local_decision.action == "ALLOW":
+                    final_decision = Decision("REVIEW", 50.0, "multi-turn grooming pattern requires review")
+                    signals["contextual_cue_families"] = context_risk["cue_families"]
+                    signals["contextual_reason_code"] = context_risk["reason_code"]
+                try:
+                    from services.ai import get_ai_client
+
+                    ai = get_ai_client().evaluate_chat_safety(recent, uid, peer_id, text)
+                    if ai.action == "BLOCK":
+                        parent_notify(uid, "MESSAGE_BLOCKED", f"AI detected {ai.primary_category}", "/parent/safety/")
+                        return jsonify(blocked=True, error="message_blocked", reason=ai.reason_code), 400
+                    if ai.action == "REVIEW" and local_decision.action == "ALLOW":
+                        final_decision = Decision("REVIEW", max(float(local_decision.risk), float(ai.risk_score) * 100.0), f"contextual safety review: {ai.reason_code}")
+                except Exception:
+                    final_decision = Decision("REVIEW", max(float(local_decision.risk), 50.0), "contextual safety unavailable")
+            row = execute(
+                """INSERT INTO child_messages(
+                       conversation_id,sender_child_id,receiver_child_id,message_type,
+                       message_text,reply_to_message_id,moderation_status
+                   ) VALUES(%s,%s,%s,'TEXT',%s,%s,%s)
+                   RETURNING child_message_id""",
+                (
+                    cid,
+                    uid,
+                    peer_id,
+                    text,
+                    reply_to_message_id,
+                    "ALLOWED" if final_decision.action == "ALLOW" else "REVIEW",
+                ),
+                returning=True,
+            )
+            record(uid, "MESSAGE", row["child_message_id"], signals, final_decision)
             try:
-                from services.push_notifications import notify_new_chat_message
-                notify_new_chat_message(peer_id, sender_name, cid)
+                from services.analytics import capture as analytics_capture
+                analytics_capture(uid, "message_sent", {"status": final_decision.action})
             except Exception:
                 pass
-        payload = {"ok": True, "status": final_decision.action, "message_id": int(row["child_message_id"])}
-        if client_message_id:
-            import time as _time
-            from flask import current_app
-            cache = getattr(current_app, "_chat_idempotency_cache", None)
-            if cache is None:
-                cache = {}
-                current_app._chat_idempotency_cache = cache
-            cache[(uid, cid, client_message_id)] = (_time.monotonic(), payload)
-        return jsonify(payload)
+            if final_decision.action == "REVIEW":
+                parent_notify(uid, "REVIEW_REQUIRED", "A message needs safety review", "/parent/safety/")
+            else:
+                sender_name = g.mobile_user.get('full_name') or 'A friend'
+                notify(peer_id, "MESSAGE", f"{sender_name} sent you a message", f"/chat/{uid}/", uid)
+                try:
+                    from services.push_notifications import notify_new_chat_message
+                    notify_new_chat_message(peer_id, sender_name, cid)
+                except Exception:
+                    pass
+            _stored_payload = {"ok": True, "status": final_decision.action, "message_id": int(row["child_message_id"])}
+            return jsonify(_stored_payload)
+        finally:
+            _cleanup_inflight(_stored_payload)
 
     @bp.route("/api/mobile/v1/kids/creators/<int:creator_id>/chat", methods=["GET", "POST"])
     @csrf.exempt

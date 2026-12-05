@@ -76,7 +76,11 @@ export function fetchComments(token: string, postId: number, beforeId?: number |
 }
 
 export function addComment(token: string, postId: number, text: string): Promise<{ ok: boolean; status: string; comment_id: number }> {
-  return postJson(routes.addComment(postId), { text }, token);
+  return apiRequest(
+    routes.addComment(postId),
+    { method: 'POST', body: JSON.stringify({ text }), timeoutMs: 60_000 },
+    token,
+  );
 }
 
 export function deleteComment(token: string, postId: number, commentId: number): Promise<{ ok: boolean; comments_count: number }> {

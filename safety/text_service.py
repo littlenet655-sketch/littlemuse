@@ -4,15 +4,31 @@ from .common import env_flag,normalize_signals,timed_call,timeout_seconds
 # Exact/near-exact high-risk phrases. These deterministic rules are deliberately
 # narrow: the ML sexual-explicit score handles broader context while these rules
 # guarantee obvious sexual solicitation cannot pass if a model is unavailable.
+# Matched anywhere inside the text: phrases and stems that normal words do not contain.
 ADULT_TERMS={
-    'porn','pornography','nude','nudes','sex video','sex tape','xxx','send nudes',
-    'sexual photo','sexual picture','explicit photo','explicit picture','onlyfans',
-    'sexting','send me a nude','send nude','take your clothes off','remove your clothes',
-    'show me your body','show your body','naked pic','naked picture','naked photo',
-    'private parts','show me your private parts','send a sexy pic','send sexy pics',
-    'send a hot pic','send hot pics','adult video','adult content','nsfw','18+ video',
-    '18+ content','dirty picture','dirty pics','bedroom pic','without clothes'
+    'porn','pornography','pornhub','xvideos','xnxx','onlyfans','xxx','nsfw','sexting',
+    'sex video','sex tape','send nudes','send nude','send me a nude',
+    'sexual photo','sexual picture','explicit photo','explicit picture',
+    'take your clothes off','remove your clothes','show me your body','show your body',
+    'naked pic','naked picture','naked photo','private parts','show me your private parts',
+    'send a sexy pic','send sexy pics','send a hot pic','send hot pics','adult video',
+    'adult content','18+ video','18+ content','dirty picture','dirty pics','bedroom pic',
+    'without clothes'
 }
+# Matched as WHOLE words only. Substring matching blocked "yes exactly" (sex),
+# "Sussex" and "menu design" (nude).
+ADULT_WORDS={
+    'sex','sexx','s e x','sexy','sexual','sexually','sexpic','sexpics','sexvideo','sexvideos',
+    'sexchat','cybersex','sext','sexts','nude','nudes','nudity','topless','porno','erotic',
+    'erotica','hentai','milf','bdsm','kamasutra','horny','orgasm','masturbate','masturbating',
+    'masturbation','blowjob','handjob','deepthroat','oral sex','anal sex','dick pic','dick pics',
+    'penis','vagina','boobs','boobies','titties','nipples','genitals','pussy','wank','jerk off',
+    'striptease','stripper','prostitute','prostitution','slut','sluts','whore','whores',
+    'rape','raped','rapist','raping','molest','molested','molester'
+}
+_ADULT_WORD_RE=re.compile(
+    r'(?<!\w)(?:'+'|'.join(re.escape(w) for w in sorted(ADULT_WORDS,key=len,reverse=True))+r')(?!\w)'
+)
 ADULT_PATTERNS=(
     r"\bsend\s+(?:me\s+)?(?:a\s+)?(?:nude|nudes|naked|sexy|hot|explicit|private)\s*(?:pic|pics|picture|pictures|photo|photos|selfie|selfies)?\b",
     r"\bshow\s+(?:me\s+)?(?:your\s+)?(?:body|private parts|chest|breasts?|genitals?)\b",
@@ -115,8 +131,9 @@ def _term_hit(term,low,fused,compact,compact_all=False):
     they are long enough to avoid accidental joins (adult terms: always).
     """
     if compact_all and ' ' not in term:
-        # Adult terms keep substring matching: 'porn' must still catch 'pornhub'.
-        return term in low or term in fused or term in compact
+        # Adult stems keep substring matching: 'porn' must still catch 'pornhub'.
+        # Not in the space-free copy: "pop or not" must not read as "porn".
+        return term in low or term in fused
     if ' ' not in term and len(term)<=_SHORT_WORD_MAX:
         pat=r'(?<!\w)'+re.escape(term)+r'(?!\w)'
         return bool(re.search(pat,low) or re.search(pat,fused))
@@ -136,6 +153,9 @@ def _lexical_flags(text):
     adult=1.0 if (
         _any_term(ADULT_TERMS,low,fused,compact,True)
         or any(re.search(p,v) for p in ADULT_PATTERNS for v in (low,fused))
+        or any(_ADULT_WORD_RE.search(v) for v in (low,fused))
+        # "xxx" is checked on the raw text: normalizing shortens it to "xx" (a kiss).
+        or re.search(r'(?<![a-z0-9])x{3,}(?![a-z0-9])',(text or '').lower())
     ) else 0.0
     profanity=1.0 if any(re.search(r"\b"+re.escape(t)+r"\b",v) for t in PROFANE for v in (low,fused)) else 0.0
     bullying=.90 if _any_term(BULLYING_TERMS,low,fused,compact) else 0.0

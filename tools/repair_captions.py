@@ -128,6 +128,66 @@ def apply_repairs(
     }
 
 
+def backfill_missing_avatars() -> dict:
+    """Assign distinct safe R2 nature/animal/hobby profile pictures to any child
+    profiles or curated creators missing an R2 avatar reference."""
+    pool_rows = fetch_all(
+        """SELECT DISTINCT cma.delivery_object_key AS ref
+             FROM curated_media_assets cma
+             JOIN curated_content cc ON cc.asset_id = cma.asset_id
+            WHERE cma.media_type = 'IMAGE'
+              AND cma.moderation_status = 'ALLOWED'
+              AND cma.is_safe = TRUE
+              AND cma.delivery_object_key LIKE 'uploads/r2/%%'
+            ORDER BY ref ASC"""
+    ) or []
+    refs = [r["ref"] for r in pool_rows if r.get("ref")]
+    if not refs:
+        return {"ok": False, "error": "no_r2_image_refs"}
+
+    child_rows = fetch_all(
+        """SELECT cp.child_id, cp.profile_picture
+             FROM child_profiles cp
+             JOIN users u ON u.user_id = cp.child_id
+            WHERE u.role = 'CHILD'
+              AND (cp.profile_picture IS NULL
+                   OR cp.profile_picture = ''
+                   OR cp.profile_picture NOT LIKE 'uploads/r2/%%')
+            ORDER BY cp.child_id ASC"""
+    ) or []
+    updated_children = 0
+    for idx, row in enumerate(child_rows):
+        ref = refs[idx % len(refs)]
+        execute(
+            "UPDATE child_profiles SET profile_picture=%s, avatar_moderation_status='ALLOWED', updated_at=NOW() WHERE child_id=%s",
+            (ref, int(row["child_id"])),
+        )
+        updated_children += 1
+
+    creator_rows = fetch_all(
+        """SELECT creator_id, avatar_reference
+             FROM curated_creators
+            WHERE avatar_reference IS NULL
+               OR avatar_reference = ''
+               OR avatar_reference NOT LIKE 'uploads/r2/%%'
+            ORDER BY creator_id ASC"""
+    ) or []
+    updated_creators = 0
+    for idx, row in enumerate(creator_rows):
+        ref = refs[(idx + len(child_rows)) % len(refs)]
+        execute(
+            "UPDATE curated_creators SET avatar_reference=%s WHERE creator_id=%s",
+            (ref, int(row["creator_id"])),
+        )
+        updated_creators += 1
+
+    return {
+        "ok": True,
+        "updated_children": updated_children,
+        "updated_creators": updated_creators,
+    }
+
+
 def _fetch_thumb_image(url: str, media_type: str):
     import io
     import shutil
