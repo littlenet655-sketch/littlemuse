@@ -350,6 +350,54 @@ def curated_poster_backfill(apply: bool = False, limit: int = 250):
     return run(apply=bool(apply), limit=int(limit))
 
 
+@app.function(
+    image=web_image,
+    secrets=[web_secret, db_secret, r2_secret],
+    timeout=600,
+    min_containers=0,
+    max_containers=1,
+)
+def caption_audit():
+    """Return all published curated_content and public posts with signed thumbnail URLs."""
+    os.chdir("/root/littlenet")
+    from tools.repair_captions import audit
+    return audit()
+
+
+@app.function(
+    image=web_image,
+    secrets=[web_secret, db_secret, r2_secret],
+    timeout=600,
+    min_containers=0,
+    max_containers=1,
+)
+def caption_apply(payload_json: str):
+    """Apply vetted caption repairs and hide acceptance-test posts."""
+    import json
+    os.chdir("/root/littlenet")
+    from tools.repair_captions import apply_repairs
+    data = json.loads(payload_json)
+    return apply_repairs(
+        curated_updates=data.get("curated_updates"),
+        post_updates=data.get("post_updates"),
+        hide_post_ids=data.get("hide_post_ids"),
+    )
+
+
+@app.function(
+    image=web_image,
+    secrets=[web_secret, db_secret, r2_secret],
+    timeout=900,
+    min_containers=0,
+    max_containers=1,
+)
+def caption_contact_sheets():
+    """Return labeled 5x5 JPEG contact sheets for all R2 curated items and posts."""
+    os.chdir("/root/littlenet")
+    from tools.repair_captions import build_contact_sheets
+    return build_contact_sheets()
+
+
 def _assess_migration_history(known, applied, baseline_present):
     known = {str(v) for v in known}
     applied = {str(v) for v in applied}
