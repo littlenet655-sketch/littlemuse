@@ -1,4 +1,6 @@
 {
+  "framework": null,
+  "installCommand": "npm install",
   "buildCommand": "npx expo export --platform web --output-dir dist-web",
   "outputDirectory": "dist-web",
   "rewrites": [
