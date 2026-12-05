@@ -163,13 +163,13 @@ def ai_web():
     volumes={"/cache": model_cache},
     timeout=600,
     startup_timeout=900,
-    # Images are processed asynchronously. Keep a short CPU warm tail for a
-    # burst of posts, then return fully to zero.
-    scaledown_window=int(os.getenv("MODAL_AI_IMAGE_CPU_SCALEDOWN_WINDOW", "30")),
+    # Keep the CPU text/image container warm for 5 minutes during active chat
+    # and upload bursts instead of cold-starting every 30s (~26s penalty).
+    scaledown_window=int(os.getenv("MODAL_AI_IMAGE_CPU_SCALEDOWN_WINDOW", "300")),
     min_containers=0,
     max_containers=1,
 )
-@modal.concurrent(max_inputs=1, target_inputs=1)
+@modal.concurrent(max_inputs=4, target_inputs=2)
 def moderate_image_upload_cpu(
     file_bytes: bytes,
     filename: str = "upload.jpg",

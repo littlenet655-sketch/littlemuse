@@ -106,7 +106,7 @@ export function sendChatText(
   if (clientMessageId) body.client_message_id = clientMessageId;
   return apiRequest(
     routes.chat(peerId),
-    { method: 'POST', body: JSON.stringify(body), timeoutMs: 25_000 },
+    { method: 'POST', body: JSON.stringify(body), timeoutMs: 60_000 },
     token,
   );
 }

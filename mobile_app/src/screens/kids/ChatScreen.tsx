@@ -481,11 +481,11 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
 
   return (
     <Screen hasNativeHeader={false}>
-      {/* Android uses softwareKeyboardLayoutMode="resize" (see app.json), so
-          the window already shrinks for the keyboard — a padding-mode
-          KeyboardAvoidingView would double-offset the input. iOS keeps it. */}
+      {/* Use padding behavior on both iOS and Android: on Android 15 edge-to-edge
+          adjustResize does not shrink the root view, and KeyboardAvoidingView
+          clamps against keyboard screenY so non-edge-to-edge won't double-offset. */}
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
         style={styles.keyboardWrap}
       >
