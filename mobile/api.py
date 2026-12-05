@@ -1758,6 +1758,7 @@ def register_mobile_api(bp):
         client_message_id = str(data.get("client_message_id") or "").strip()[:64]
         if client_message_id:
             import time as _time
+            from flask import current_app
             cache = getattr(current_app, "_chat_idempotency_cache", None)
             if cache is None:
                 cache = {}
@@ -1857,6 +1858,7 @@ def register_mobile_api(bp):
         payload = {"ok": True, "status": final_decision.action, "message_id": int(row["child_message_id"])}
         if client_message_id:
             import time as _time
+            from flask import current_app
             cache = getattr(current_app, "_chat_idempotency_cache", None)
             if cache is None:
                 cache = {}
