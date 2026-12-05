@@ -1755,6 +1755,21 @@ def register_mobile_api(bp):
 
         data = _json_dict()
         text = str(data.get("message_text") or "").strip()
+        client_message_id = str(data.get("client_message_id") or "").strip()[:64]
+        if client_message_id:
+            import time as _time
+            cache = getattr(current_app, "_chat_idempotency_cache", None)
+            if cache is None:
+                cache = {}
+                current_app._chat_idempotency_cache = cache
+            now_mono = _time.monotonic()
+            # Prune expired entries boundedly.
+            if len(cache) > 400:
+                for ck in [k for k, v in cache.items() if now_mono - v[0] > 120]:
+                    cache.pop(ck, None)
+            cached = cache.get((uid, cid, client_message_id))
+            if cached and now_mono - cached[0] <= 120:
+                return jsonify(cached[1])
         reply_to_message_id = data.get("reply_to_message_id")
         if reply_to_message_id is not None:
             try:
@@ -1839,7 +1854,15 @@ def register_mobile_api(bp):
                 notify_new_chat_message(peer_id, sender_name, cid)
             except Exception:
                 pass
-        return jsonify(ok=True, status=final_decision.action, message_id=int(row["child_message_id"]))
+        payload = {"ok": True, "status": final_decision.action, "message_id": int(row["child_message_id"])}
+        if client_message_id:
+            import time as _time
+            cache = getattr(current_app, "_chat_idempotency_cache", None)
+            if cache is None:
+                cache = {}
+                current_app._chat_idempotency_cache = cache
+            cache[(uid, cid, client_message_id)] = (_time.monotonic(), payload)
+        return jsonify(payload)
 
     @bp.route("/api/mobile/v1/kids/creators/<int:creator_id>/chat", methods=["GET", "POST"])
     @csrf.exempt

@@ -256,6 +256,8 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
     return () => clearTimeout(t);
   }, [peerTyping]);
 
+  const pendingSendRef = useRef<{ text: string; clientMessageId: string } | null>(null);
+
   async function onSend() {
     if (!session || !peerId || !text.trim() || sending) return;
     if (!online) {
@@ -266,6 +268,11 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
     setSendError('');
     const outgoing = text.trim();
     const replying = replyTo;
+    const clientMessageId =
+      pendingSendRef.current && pendingSendRef.current.text === outgoing
+        ? pendingSendRef.current.clientMessageId
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    pendingSendRef.current = { text: outgoing, clientMessageId };
     // Optimistic bubble: the message appears instantly (Instagram-style) and
     // the server row replaces it on refresh. Temp ids are negative so they
     // can never collide with real ids and sort after existing messages.
@@ -290,12 +297,28 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
     setReplyTo(null);
     setActionFor(null);
     setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 50);
+    let sentOk = false;
     try {
-      const res = await sendChatText(session.token, peerId, outgoing, replying?.child_message_id ?? null);
-      // Always refresh: the server returns own REVIEW messages to the sender
-      // so they render in the pending state below instead of vanishing.
-      // The refresh also swaps the optimistic bubble for the real row.
-      await load('refresh');
+      const res = await sendChatText(
+        session.token,
+        peerId,
+        outgoing,
+        replying?.child_message_id ?? null,
+        clientMessageId,
+      );
+      sentOk = true;
+      pendingSendRef.current = null;
+      const realId = typeof res.message_id === 'number' && res.message_id > 0 ? res.message_id : optimisticId;
+      const nextStatus = res.status === 'REVIEW' ? 'REVIEW' : 'ALLOWED';
+      setMessages((prev) =>
+        dedupeChat(
+          prev.map((m) =>
+            m.child_message_id === optimisticId
+              ? { ...m, child_message_id: realId, moderation_status: nextStatus }
+              : m,
+          ),
+        ),
+      );
       if (res.status === 'REVIEW') {
         setInfo('Your message is waiting for a safety check. Only you can see it for now.');
       } else {
@@ -310,6 +333,15 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
       setSendError(err instanceof ApiError && err.code.includes('blocked') ? CHAT_BLOCKED_COPY : 'Could not send. Tap Retry to try again.');
     } finally {
       setSending(false);
+    }
+    if (sentOk) {
+      // Keep thread refresh isolated: a slow/failed GET refresh must never
+      // roll back a message that the server already accepted.
+      try {
+        await load('refresh');
+      } catch {
+        // Optimistic row already reflects the accepted message id and status.
+      }
     }
   }
 

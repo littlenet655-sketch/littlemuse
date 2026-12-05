@@ -94,10 +94,21 @@ export function sendTyping(token: string, peerId: number): Promise<{ ok: boolean
   return postJson(`${routes.chat(peerId)}/typing`, {}, token);
 }
 
-export function sendChatText(token: string, peerId: number, messageText: string, replyToMessageId?: number | null): Promise<{ ok: boolean; status: string; message_id?: number }> {
+export function sendChatText(
+  token: string,
+  peerId: number,
+  messageText: string,
+  replyToMessageId?: number | null,
+  clientMessageId?: string,
+): Promise<{ ok: boolean; status: string; message_id?: number }> {
   const body: Record<string, unknown> = { message_text: messageText };
   if (replyToMessageId != null) body.reply_to_message_id = replyToMessageId;
-  return postJson(routes.chat(peerId), body, token);
+  if (clientMessageId) body.client_message_id = clientMessageId;
+  return apiRequest(
+    routes.chat(peerId),
+    { method: 'POST', body: JSON.stringify(body), timeoutMs: 25_000 },
+    token,
+  );
 }
 
 export const MESSAGE_REACTION_EMOJIS = ['❤️', '😂', '😮', '👏', '🔥', '⭐'] as const;
