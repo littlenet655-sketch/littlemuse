@@ -95,7 +95,7 @@ const ROLES: {
   },
 ];
 
-const ANDROID_APK_URL = 'https://expo.dev/artifacts/eas/OAXA4RIU6QhOhM9apehqlnstEo8ViJmO4dqZV58NQIo.apk';
+const ANDROID_APK_URL = 'https://expo.dev/artifacts/eas/GK3VFMP9GxjncY9ugwurivDc7x19Muyj2upJDTi6Oic.apk';
 
 export function WelcomeScreen({ navigation }: AuthScreenProps<'Welcome'>) {
   return (
