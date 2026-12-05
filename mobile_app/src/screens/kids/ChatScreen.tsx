@@ -602,6 +602,7 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
               <View style={[styles.row, isOwn && styles.rowOwn]}>
                 {m.message_type === 'SHARED_POST' ? (
                   <Pressable
+                    style={styles.bubbleWrap}
                     accessibilityRole="button"
                     accessibilityLabel="Shared post message actions"
                     accessibilityHint="Long press for reply and reactions"
@@ -613,6 +614,7 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
                   </Pressable>
                 ) : (
                   <Pressable
+                    style={styles.bubbleWrap}
                     accessibilityRole="button"
                     accessibilityLabel={showTime ? 'Hide message time' : 'Show message time'}
                     accessibilityHint="Long press for reply and reactions"
@@ -812,8 +814,11 @@ const styles = StyleSheet.create({
   rowOwn: {
     alignItems: 'flex-end',
   },
-  bubble: {
+  bubbleWrap: {
     maxWidth: '75%',
+  },
+  bubble: {
+    maxWidth: '100%',
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 18,
