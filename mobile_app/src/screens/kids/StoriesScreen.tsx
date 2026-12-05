@@ -635,11 +635,6 @@ export function StoriesScreen({ navigation, route }: ChildScreenProps<'Stories'>
           </View>
         ) : null}
 
-        <View style={styles.controls}>
-          <Button label="Back" variant="secondary" disabled={index === 0} onPress={previous} />
-          <Button label={paused ? 'Resume' : 'Pause'} variant="secondary" onPress={() => setPaused((value) => !value)} />
-          <Button label={index === stories.length - 1 ? 'Restart' : 'Next'} onPress={() => (index === stories.length - 1 ? setIndex(0) : next())} />
-        </View>
         {storyDeleteError ? <Text style={styles.deleteError}>{storyDeleteError}</Text> : null}
       </View>
     </Screen>
@@ -673,9 +668,9 @@ const styles = StyleSheet.create({
   imgFallbackText: { color: 'rgba(255,255,255,0.8)', fontWeight: '700' },
   imgRetry: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 18 },
   imgRetryText: { color: '#FFFFFF', fontWeight: '700' },
-  leftTap: { position: 'absolute', left: 0, top: 0, bottom: 0, width: '28%' },
-  centerTap: { position: 'absolute', left: '28%', right: '28%', top: 0, bottom: 0 },
-  rightTap: { position: 'absolute', right: 0, top: 0, bottom: 0, width: '28%' },
+  leftTap: { position: 'absolute', left: 0, top: 0, bottom: 0, width: '35%' },
+  centerTap: { position: 'absolute', left: '35%', right: '35%', top: 0, bottom: 0 },
+  rightTap: { position: 'absolute', right: 0, top: 0, bottom: 0, width: '35%' },
   pause: { position: 'absolute', alignItems: 'center' },
   pauseText: { color: colors.surface, fontSize: 42, fontWeight: '800' },
   pauseLabel: { color: colors.surface, fontWeight: '800' },
@@ -728,6 +723,7 @@ const styles = StyleSheet.create({
   interactionPanel: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
     gap: 10,
     backgroundColor: '#0F172A',
   },
@@ -768,7 +764,6 @@ const styles = StyleSheet.create({
   },
   replySendDisabled: { opacity: 0.45 },
   replyStatus: { color: 'rgba(255,255,255,0.72)', fontSize: 12, fontWeight: '700' },
-  controls: { flexDirection: 'row', gap: 8, padding: spacing.md },
   emptyHeader: {
     paddingHorizontal: 16,
     paddingTop: 12,
