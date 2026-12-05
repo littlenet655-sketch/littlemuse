@@ -339,6 +339,7 @@ def create_app():
             if origin and (
                 origin.startswith('http://localhost:')
                 or origin.startswith('http://127.0.0.1:')
+                or origin in {'https://littlenet.in', 'https://www.littlenet.in'}
                 or (origin.startswith('https://') and origin.endswith('.vercel.app'))
             ):
                 response.headers['Access-Control-Allow-Origin'] = origin
