@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { showActionAlert, showAlert } from '../../ui/alerts';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fetchExtensionRequestStatus, fetchKidsTimeLimitStatus, requestScreenTimeExtension, sendHeartbeat } from '../../api/kidsFeed';
@@ -61,38 +62,36 @@ export function ScreenTimeLockedScreen({ lockType, onUnlock, onSignOut }: Screen
     try {
       const res = await sendHeartbeat(session.token);
       if (!res.locked) {
-        Alert.alert(
+        showActionAlert(
           'Unlocked! 🎉',
           isParentPaused
             ? 'Your parent resumed LittleNet. Welcome back!'
             : isQuiet
               ? 'Quiet hours ended. Welcome back!'
               : 'Your parent granted more time. Welcome back!',
-          [{ text: 'Let’s Go!', onPress: onUnlock }],
+          [{ label: 'Let’s Go!', onPress: onUnlock }],
         );
         return;
       }
-      Alert.alert(
+      showAlert(
         'Still Resting ⏳',
         isQuiet
           ? 'Quiet hours are still active for bedtime. Check back tomorrow morning!'
           : 'Your daily screen-time limit is still reached. Ask your parent in Parent Controls for more time.',
-        [{ text: 'OK' }],
       );
     } catch (err) {
       if (err instanceof ApiError && err.status === 423) {
         const gate = err.gate;
-        Alert.alert(
+        showAlert(
           gate === 'parent_pause' ? 'Still Paused ⏸️' : 'Still Resting ⏳',
           gate === 'parent_pause'
             ? 'Your parent has not resumed LittleNet yet.'
             : gate === 'quiet_hours'
               ? 'Quiet hours are still active for bedtime.'
               : 'Your daily screen-time limit is still reached.',
-          [{ text: 'OK' }],
         );
       } else {
-        Alert.alert('Notice', 'Could not check access status. Please verify your internet connection.');
+        showAlert('Notice', 'Could not check access status. Please verify your internet connection.');
       }
     } finally {
       setChecking(false);
@@ -102,30 +101,29 @@ export function ScreenTimeLockedScreen({ lockType, onUnlock, onSignOut }: Screen
   function handleAskParent() {
     if (!session?.token || isParentPaused) return;
     if (extRequest?.status === 'PENDING') {
-      Alert.alert(
+      showAlert(
         'Request Sent ⏳',
         'Your parent has been notified. Tap "Check if Parent Added Time" once they respond.',
-        [{ text: 'OK' }],
       );
       return;
     }
     if (extRequest?.status === 'APPROVED') {
-      Alert.alert(
+      showActionAlert(
         'Approved! 🎉',
         `Your parent added ${extRequest.granted_minutes ?? extRequest.requested_minutes} minutes for today.`,
-        [{ text: 'Check Status Now', onPress: () => void handleCheckForTime() }, { text: 'OK' }],
+        [{ label: 'Check Status Now', onPress: () => void handleCheckForTime() }, { label: 'OK', style: 'cancel' }],
       );
       return;
     }
-    Alert.alert(
+    showActionAlert(
       'Ask Your Parent 👨‍👩‍👧',
       'How many extra minutes do you want to ask for? Your parent decides from their Screen Time dashboard.',
       [
         ...[15, 30, 60].map((mins) => ({
-          text: `${mins} minutes`,
+          label: `${mins} minutes`,
           onPress: () => void sendExtensionRequest(mins),
         })),
-        { text: 'Cancel', style: 'cancel' as const },
+        { label: 'Cancel', style: 'cancel' as const },
       ],
     );
   }
@@ -136,14 +134,13 @@ export function ScreenTimeLockedScreen({ lockType, onUnlock, onSignOut }: Screen
     try {
       const res = await requestScreenTimeExtension(session.token, minutes);
       setExtRequest(res.request);
-      Alert.alert(
+      showAlert(
         'Request Sent! 📩',
         `Your parent was notified about your request for ${minutes} more minutes.`,
-        [{ text: 'OK' }],
       );
     } catch (err: any) {
       if (err?.code === 'extension_request_pending' || err?.status === 409) {
-        Alert.alert('Already Sent ⏳', 'You already have a request waiting for your parent.');
+        showAlert('Already Sent ⏳', 'You already have a request waiting for your parent.');
         try {
           const ext = await fetchExtensionRequestStatus(session.token);
           setExtRequest(ext.request);
@@ -151,7 +148,7 @@ export function ScreenTimeLockedScreen({ lockType, onUnlock, onSignOut }: Screen
           // keep current state
         }
       } else {
-        Alert.alert('Could Not Send', 'Please check your connection and try again.');
+        showAlert('Could Not Send', 'Please check your connection and try again.');
       }
     } finally {
       setSending(false);

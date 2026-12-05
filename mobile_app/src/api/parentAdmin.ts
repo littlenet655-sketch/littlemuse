@@ -8,6 +8,7 @@ export interface ParentControls {
   allow_posting: boolean;
   allow_discover: boolean;
   allow_comments: boolean;
+  allow_ai_creator_chat?: boolean;
   quiet_hours_enabled: boolean;
   quiet_start: string;
   quiet_end: string;
@@ -19,6 +20,9 @@ export interface ParentControls {
 export interface TimeLimit {
   child_id: number;
   daily_limit_minutes: number;
+  effective_limit_minutes?: number;
+  bonus_minutes_today?: number;
+  locked?: boolean;
   strict_mode: boolean;
   updated_at?: string;
 }
@@ -85,6 +89,19 @@ export interface ReviewEvent {
   status: string;
   created_at?: string;
   preview?: ReviewPreview | null;
+}
+
+export interface ChildReport {
+  report_id: number;
+  reporter_id: number;
+  reporter_name?: string;
+  reporter_username?: string;
+  target_type: string;
+  target_id: number;
+  reason: string;
+  details?: string | null;
+  status: string;
+  created_at?: string;
 }
 
 export interface ParentNotification {
@@ -200,7 +217,7 @@ export function decideExtensionRequest(
   );
 }
 
-export function fetchParentSafety(token: string): Promise<{ ok: boolean; events: ReviewEvent[] }> {
+export function fetchParentSafety(token: string): Promise<{ ok: boolean; events: ReviewEvent[]; reports?: ChildReport[] }> {
   return apiRequest(routes.parentSafety, {}, token);
 }
 
@@ -339,4 +356,12 @@ export function deactivateAdminUser(token: string, userId: number): Promise<{ ok
 
 export function fetchAdminAudit(token: string): Promise<{ ok: boolean; events: AdminAuditEvent[] }> {
   return apiRequest(routes.adminAudit, {}, token);
+}
+
+export function fetchAdminReports(token: string): Promise<{ ok: boolean; reports: ChildReport[] }> {
+  return apiRequest(routes.adminReports, {}, token);
+}
+
+export function resolveAdminReport(token: string, reportId: number, status: 'REVIEWING' | 'RESOLVED' | 'DISMISSED'): Promise<{ ok: boolean; report_id: number; status: string }> {
+  return apiRequest(routes.adminReport(reportId), body({ status }), token);
 }

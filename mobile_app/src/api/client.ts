@@ -88,6 +88,8 @@ export const routes = {
   adminDemoUnlimited: (userId: number) => `/api/mobile/v1/admin/users/${userId}/demo-unlimited`,
   adminDeleteUser: (userId: number) => `/api/mobile/v1/admin/users/${userId}`,
   adminAudit: '/api/mobile/v1/admin/audit',
+  adminReports: '/api/mobile/v1/admin/reports',
+  adminReport: (reportId: number) => `/api/mobile/v1/admin/reports/${reportId}`,
   // v2 media pipeline (Agent C owns the posting UI; routes stay centralized here).
   feedV2: '/api/mobile/v2/kids/feed',
   reelsV2: '/api/mobile/v2/kids/reels',

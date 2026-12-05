@@ -102,7 +102,7 @@ from services.social import (
 )
 from child.search_routes import search_visible_posts, visible_hashtags
 from services.audit import log
-from services.usage import close_session, heartbeat, lock_state, minutes_today, online_state, restart_child_sessions, start_session
+from services.usage import close_session, effective_daily_limit, heartbeat, lock_state, minutes_today, online_state, restart_child_sessions, start_session
 
 _AUTH_SALT = "littlenet-native-auth-v1"
 _PENDING_PARENT_SALT = "littlenet-native-parent-pending-v1"
@@ -949,7 +949,7 @@ def _resolve_parent_review(
         if requested == "APPROVE" and event.get("content_id"):
             ctype = event.get("content_type")
             if ctype in {"IMAGE", "VIDEO", "AUDIO", "TEXT"}:
-                cur.execute("SELECT moderation_status FROM posts WHERE post_id=%s", (event["content_id"],))
+                cur.execute("SELECT moderation_status, processing_status FROM posts WHERE post_id=%s", (event["content_id"],))
             elif ctype == "COMMENT":
                 cur.execute("SELECT moderation_status FROM comments WHERE comment_id=%s", (event["content_id"],))
             elif ctype == "MESSAGE":
@@ -957,7 +957,10 @@ def _resolve_parent_review(
             else:
                 cur.execute("SELECT 1 WHERE FALSE")
             srow = cur.fetchone()
-            if str((srow or {}).get("moderation_status") or "").upper() == "BLOCKED":
+            if (
+                str((srow or {}).get("moderation_status") or "").upper() == "BLOCKED"
+                or str((srow or {}).get("processing_status") or "").upper() in {"BLOCKED", "FAILED"}
+            ):
                 content_terminally_blocked = True
 
         status = "ALLOWED" if requested == "APPROVE" else "BLOCKED"
@@ -3853,7 +3856,20 @@ def register_mobile_api(bp):
             except Exception:
                 child["minutes_today"] = 0
             try:
-                child["limit"] = fetch_one("SELECT * FROM child_time_limits WHERE child_id=%s", (cid,))
+                lim_row = fetch_one("SELECT *, (bonus_date = CURRENT_DATE) AS bonus_active_today FROM child_time_limits WHERE child_id=%s", (cid,))
+                if lim_row:
+                    lim_dict = dict(lim_row)
+                    base_limit = int(lim_dict.get("daily_limit_minutes") or 60)
+                    eff_limit = effective_daily_limit(cid)
+                    bonus_today = max(0, eff_limit - base_limit)
+                    is_locked, _ = lock_state(cid)
+                    lim_dict["effective_limit_minutes"] = eff_limit
+                    lim_dict["bonus_minutes_today"] = bonus_today
+                    lim_dict["locked"] = bool(is_locked)
+                    lim_dict.pop("bonus_active_today", None)
+                    child["limit"] = lim_dict
+                else:
+                    child["limit"] = None
             except Exception:
                 child["limit"] = None
             try:
@@ -4263,7 +4279,23 @@ def register_mobile_api(bp):
                     preview["poster_url"] = _asset_url(poster_ref)
             item["preview"] = _clean(preview)
             out.append(_clean(item))
-        return jsonify(ok=True, events=out)
+        reports_rows = fetch_all(
+            """SELECT r.report_id, r.reporter_id, u.full_name AS reporter_name,
+                      r.target_type, r.target_id, r.reason, r.details, r.status, r.created_at
+                 FROM reports r
+                 JOIN users u ON u.user_id = r.reporter_id
+                WHERE EXISTS (
+                  SELECT 1 FROM parent_child_map m
+                  JOIN users p ON p.user_id=%s AND p.role='PARENT' AND p.account_status='ACTIVE'
+                  WHERE m.child_id=r.reporter_id
+                    AND m.approved=TRUE AND m.approval_status='APPROVED'
+                    AND (m.parent_id=%s OR m.verified_parent_id=%s)
+                )
+                ORDER BY r.created_at DESC
+                LIMIT 30""",
+            (pid, pid, pid),
+        ) or []
+        return jsonify(ok=True, events=out, reports=_clean(reports_rows))
 
     @bp.route("/api/mobile/v1/parent/safety/<int:event_id>", methods=["POST"])
     @csrf.exempt

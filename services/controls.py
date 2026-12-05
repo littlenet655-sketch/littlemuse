@@ -31,8 +31,14 @@ def _clock(value, fallback):
         return value.strftime('%H:%M')
     if value is None:
         return fallback
-    text=str(value).strip()
-    return text[:5] if len(text)>=5 else fallback
+    text = str(value).strip()
+    import re
+    m = re.match(r'^(\d{1,2}):(\d{2})(?::\d{2})?$', text)
+    if m:
+        h, minute = int(m.group(1)), int(m.group(2))
+        if 0 <= h <= 23 and 0 <= minute <= 59:
+            return f'{h:02d}:{minute:02d}'
+    return fallback
 
 
 def _defaults(child_id=None):
@@ -181,20 +187,21 @@ def save_controls(parent_id,child_id,form):
         'allow_posting':'allow_posting' in form,
         'allow_discover':'allow_discover' in form,
         'allow_comments':'allow_comments' in form,
+        'allow_ai_creator_chat':'allow_ai_creator_chat' in form,
         'quiet_hours_enabled':'quiet_hours_enabled' in form,
         'educational_only_feed':'educational_only_feed' in form,
     }
     execute('''INSERT INTO parent_control_settings(
-        child_id,parent_id,allow_reels,allow_stories,allow_messaging,allow_posting,allow_discover,allow_comments,
+        child_id,parent_id,allow_reels,allow_stories,allow_messaging,allow_posting,allow_discover,allow_comments,allow_ai_creator_chat,
         quiet_hours_enabled,quiet_start,quiet_end,educational_only_feed,allowed_categories,updated_at
-      ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::time,%s::time,%s,%s::jsonb,NOW())
+      ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::time,%s::time,%s,%s::jsonb,NOW())
       ON CONFLICT(child_id) DO UPDATE SET parent_id=EXCLUDED.parent_id,allow_reels=EXCLUDED.allow_reels,
       allow_stories=EXCLUDED.allow_stories,allow_messaging=EXCLUDED.allow_messaging,allow_posting=EXCLUDED.allow_posting,
-      allow_discover=EXCLUDED.allow_discover,allow_comments=EXCLUDED.allow_comments,quiet_hours_enabled=EXCLUDED.quiet_hours_enabled,
+      allow_discover=EXCLUDED.allow_discover,allow_comments=EXCLUDED.allow_comments,allow_ai_creator_chat=EXCLUDED.allow_ai_creator_chat,quiet_hours_enabled=EXCLUDED.quiet_hours_enabled,
       quiet_start=EXCLUDED.quiet_start,quiet_end=EXCLUDED.quiet_end,educational_only_feed=EXCLUDED.educational_only_feed,
       allowed_categories=EXCLUDED.allowed_categories,updated_at=NOW()''',(
         child_id,parent_id,values['allow_reels'],values['allow_stories'],values['allow_messaging'],values['allow_posting'],
-        values['allow_discover'],values['allow_comments'],values['quiet_hours_enabled'],qstart,qend,values['educational_only_feed'],json.dumps(allowed)))
+        values['allow_discover'],values['allow_comments'],values['allow_ai_creator_chat'],values['quiet_hours_enabled'],qstart,qend,values['educational_only_feed'],json.dumps(allowed)))
     try:
         execute('UPDATE parent_control_settings SET allow_ai_creator_chat=%s WHERE child_id=%s', ('allow_ai_creator_chat' in form, child_id))
     except Exception:

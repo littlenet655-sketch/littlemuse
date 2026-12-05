@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { confirmAlert, showActionAlert } from '../../ui/alerts';
 import { addComment, blockUser, deleteComment, deletePost, fetchComments, fetchConnections, fetchPostDetail, muteUser, setPostCommentsEnabled, toggleLike, toggleSave, type CommentItem, type PostDetail } from '../../api/kidsSocial';
 import { sharePostToChat } from '../../api/kidsChat';
 import { useAuth } from '../../auth/AuthProvider';
@@ -207,13 +208,13 @@ export function PostDetailScreen({ route, navigation }: ChildScreenProps<'PostDe
 
   function openCommentSafety(comment: CommentItem) {
     if (comment.child_id === session?.user.user_id) return;
-    Alert.alert(
+    showActionAlert(
       comment.full_name ?? 'Comment safety',
       'Choose a safety action for this commenter.',
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Mute account', onPress: () => void commentSafetyAction(comment, 'mute') },
-        { text: 'Block account', style: 'destructive', onPress: () => void commentSafetyAction(comment, 'block') },
+        { label: 'Cancel', style: 'cancel' },
+        { label: 'Mute account', onPress: () => void commentSafetyAction(comment, 'mute') },
+        { label: 'Block account', style: 'destructive', onPress: () => void commentSafetyAction(comment, 'block') },
       ],
     );
   }
@@ -263,13 +264,11 @@ export function PostDetailScreen({ route, navigation }: ChildScreenProps<'PostDe
   const commentsOpen = post?.comments_enabled !== false && !commentsBlockedByParent;
 
   function confirmDeletePost() {
-    Alert.alert(
+    confirmAlert(
       'Delete this post?',
       'It will be removed for everyone and cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () => void doDeletePost() },
-      ],
+      () => void doDeletePost(),
+      'Delete',
     );
   }
 
@@ -304,10 +303,24 @@ export function PostDetailScreen({ route, navigation }: ChildScreenProps<'PostDe
     <Screen>
       <ScrollView>
         <Card>
-          <View style={styles.row}>
-            <Avatar uri={post.avatar_url} name={post.full_name} />
-            <Text style={styles.name}>{post.full_name ?? 'Friend'}</Text>
-          </View>
+          <Pressable
+            style={styles.row}
+            disabled={!post.child_id}
+            onPress={() => {
+              if (post.child_id) navigation.navigate('OtherProfile', { targetId: post.child_id });
+            }}
+          >
+            <Avatar
+              uri={
+                post.avatar_url
+                || (isOwnPost && typeof session?.user?.profile?.avatar_url === 'string' ? session.user.profile.avatar_url : null)
+              }
+              name={post.full_name || (isOwnPost ? session?.user?.full_name : undefined) || 'Friend'}
+            />
+            <Text style={styles.name}>
+              {post.full_name || (isOwnPost ? session?.user?.full_name : undefined) || 'Friend'}
+            </Text>
+          </Pressable>
           {post.caption ? <Text style={styles.caption}>{post.caption}</Text> : null}
           {post.media_url && post.media_type?.toUpperCase() === 'VIDEO' ? <VideoMedia source={post.media_url} posterUrl={post.poster_url} height={320} /> : null}
           {post.media_url && post.media_type?.toUpperCase() !== 'VIDEO' ? <Image source={{ uri: post.media_url }} style={styles.media} /> : null}
@@ -380,10 +393,7 @@ export function PostDetailScreen({ route, navigation }: ChildScreenProps<'PostDe
                   label={commentActionBusy === comment.comment_id ? 'Removing…' : 'Delete'}
                   variant="secondary"
                   disabled={commentActionBusy !== null}
-                  onPress={() => Alert.alert('Delete comment?', 'This comment will be removed.', [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Delete', style: 'destructive', onPress: () => void removeComment(comment.comment_id) },
-                  ])}
+                  onPress={() => confirmAlert('Delete comment?', 'This comment will be removed.', () => void removeComment(comment.comment_id), 'Delete')}
                 />
               ) : null}
               {comment.child_id !== session?.user.user_id ? (

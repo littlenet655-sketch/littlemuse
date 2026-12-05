@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVideoPlayer } from 'expo-video';
 import { Feather } from '@expo/vector-icons';
@@ -45,6 +45,11 @@ import { Avatar, CategoryBadge, TimeAgo } from '../../ui/social';
 import { colors, radius, spacing, type } from '../../ui/tokens';
 
 type FeatherIconName = keyof typeof Feather.glyphMap;
+
+function imageSourceFor(uri: string, token: string): { uri: string; headers?: Record<string, string> } {
+  const isPresigned = uri.includes('X-Amz-Signature=') || uri.includes('.r2.cloudflarestorage.com');
+  return isPresigned || !token ? { uri } : { uri, headers: { Authorization: `Bearer ${token}` } };
+}
 
 function confirmOrAlert(title: string, message: string, onConfirm?: () => void, confirmLabel = 'Confirm'): void {
   if (Platform.OS === 'web') {
@@ -161,7 +166,7 @@ function ChildCard({
   onControls?: () => void;
   onActivity?: () => void;
 }) {
-  const limit = child.limit?.daily_limit_minutes;
+  const limit = child.limit?.effective_limit_minutes ?? child.limit?.daily_limit_minutes;
   // Guard: a malformed minutes_today (NaN/undefined from the server) would
   // produce a NaN ratio and a broken "NaN%" gauge width. Coerce to 0.
   const usageRatio = limit && Number.isFinite(child.minutes_today / limit)
@@ -169,7 +174,7 @@ function ChildCard({
     : 0;
   const isOnline = Boolean(child.presence?.online);
   const hasReviews = (child.open_reviews || 0) > 0;
-  const isLocked = Boolean(child.limit?.strict_mode && limit && child.minutes_today >= limit);
+  const isLocked = child.limit?.locked ?? Boolean(child.limit?.strict_mode && limit && child.minutes_today >= limit);
 
   return (
     <Pressable
@@ -549,7 +554,7 @@ function ParentChildUploadsPanel({ token, childId, onReview }: { token?: string;
             <View key={item.post_id} style={{ flexDirection: 'row', alignItems: 'center', paddingTop: 12, gap: 10 }}>
               {preview ? (
                 <Image
-                  source={{ uri: preview, headers: { Authorization: `Bearer ${token ?? ''}` } }}
+                  source={imageSourceFor(preview, token ?? '')}
                   style={{ width: 60, height: 60, borderRadius: 9, backgroundColor: '#F1F5F9' }}
                 />
               ) : (
@@ -947,7 +952,7 @@ export function ParentChildSummaryScreen({ navigation, route }: ParentScreenProp
   if (query.isError) return <Screen><ErrorState message={errorText(query.error)} onRetry={() => void query.refetch()} /></Screen>;
   if (!child) return <Screen><EmptyState title="Child unavailable" body="This child is not linked to your active parent account." /></Screen>;
 
-  const limitMinutes = child.limit?.daily_limit_minutes ?? 60;
+  const limitMinutes = child.limit?.effective_limit_minutes ?? child.limit?.daily_limit_minutes ?? 60;
   // Guard: malformed minutes_today would produce a NaN ratio and a broken
   // "NaN%" gauge width. Coerce to 0.
   const rawUsageRatio = Math.min(child.minutes_today / Math.max(limitMinutes, 1), 1);
@@ -1265,6 +1270,7 @@ export function ParentSafetyScreen({ navigation }: ParentScreenProps<'ParentSafe
   const { session } = useAuth();
   const query = useQuery({ queryKey: parentKeys.safety, queryFn: () => fetchParentSafety(session?.token ?? ''), enabled: Boolean(session) });
   const events = query.data?.events ?? [];
+  const reports = query.data?.reports ?? [];
 
   return (
     <Screen>
@@ -1319,7 +1325,7 @@ export function ParentSafetyScreen({ navigation }: ParentScreenProps<'ParentSafe
             </View>
             <View style={styles.safetyCardFooter}>
               <Text style={styles.safetyFooterMeta}>
-                Type: {event.preview?.media_type ? humanize(event.preview.media_type) : 'Text Summary'} · Status: {humanize(event.status)}
+                Type: {event.preview?.media_type || event.preview?.message_type ? humanize(String(event.preview?.media_type || event.preview?.message_type)) : 'Text Summary'} · Status: {humanize(event.status)}
               </Text>
               <View style={styles.safetyReviewPrompt}>
                 <Text style={styles.safetyPromptText}>Decide</Text>
@@ -1328,6 +1334,29 @@ export function ParentSafetyScreen({ navigation }: ParentScreenProps<'ParentSafe
             </View>
           </Pressable>
         )}
+        ListFooterComponent={
+          reports.length > 0 ? (
+            <View style={{ marginTop: spacing.md, gap: 10 }}>
+              <Text style={styles.presetHeading}>CHILD REPORTS ({reports.length})</Text>
+              {reports.map((r) => (
+                <Card key={`report:${r.report_id}`}>
+                  <View style={styles.rowBetween}>
+                    <CategoryBadge label={`${r.target_type} #${r.target_id}`} />
+                    <TimeAgo value={r.created_at} />
+                  </View>
+                  <Text style={[styles.safetyChildName, { marginTop: 6 }]}>
+                    Reported by {r.reporter_name ?? 'Your Child'}
+                  </Text>
+                  <Text style={styles.safetyReasonText}>Reason: {r.reason}</Text>
+                  {r.details ? <Text style={styles.muted}>{r.details}</Text> : null}
+                  <Text style={[styles.safetyFooterMeta, { marginTop: 6 }]}>
+                    Status: {humanize(r.status)}
+                  </Text>
+                </Card>
+              ))}
+            </View>
+          ) : null
+        }
       />
     </Screen>
   );
@@ -1340,7 +1369,7 @@ export function ParentSafetyScreen({ navigation }: ParentScreenProps<'ParentSafe
  */
 function ReviewVideo({ mediaUrl, posterUrl, token }: { mediaUrl: string; posterUrl?: string | null; token: string }) {
   const player = useVideoPlayer(
-    { uri: mediaUrl, headers: { Authorization: `Bearer ${token}` } },
+    imageSourceFor(mediaUrl, token),
     (instance) => {
       instance.loop = false;
     },
@@ -1386,7 +1415,7 @@ function ReviewVideo({ mediaUrl, posterUrl, token }: { mediaUrl: string; posterU
         >
           {posterUrl ? (
             <Image
-              source={{ uri: posterUrl, headers: { Authorization: `Bearer ${token}` } }}
+              source={imageSourceFor(posterUrl, token)}
               style={styles.reviewVideoPoster}
               resizeMode="cover"
               blurRadius={24}
@@ -1431,7 +1460,7 @@ function ReviewImage({ imageUrl, token }: { imageUrl: string; token: string }) {
         accessibilityLabel={blurred ? 'Reveal quarantined image' : 'Quarantined image'}
       >
         <Image
-          source={{ uri: imageUrl, headers: { Authorization: `Bearer ${token}` } }}
+          source={imageSourceFor(imageUrl, token)}
           resizeMode="cover"
           style={styles.reviewImage}
           blurRadius={blurred ? 28 : 0}
@@ -1460,7 +1489,7 @@ function ReviewImage({ imageUrl, token }: { imageUrl: string; token: string }) {
 }
 
 function ReviewMedia({ preview, token, riskScore }: { preview?: ReviewPreview | null; token: string; riskScore?: number | string | null }) {
-  const mediaType = (preview?.media_type ?? '').toUpperCase();
+  const mediaType = String(preview?.media_type || preview?.message_type || '').toUpperCase();
   const imageUrl = mediaType === 'IMAGE' ? preview?.media_url : preview?.poster_url;
   if (mediaType === 'VIDEO' && preview?.media_url) {
     return <ReviewVideo mediaUrl={preview.media_url} posterUrl={preview?.poster_url} token={token} />;
@@ -1613,14 +1642,14 @@ function ExtensionRequestQueue({
       await client.invalidateQueries({ queryKey: parentKeys.extensionRequests });
       await client.invalidateQueries({ queryKey: parentKeys.dashboard });
       if (vars.action === 'approve') {
-        Alert.alert(
+        confirmOrAlert(
           'Time Granted! ✨',
           `Added ${vars.minutes} bonus minutes for ${childName} — today only. Kids Mode unlocks now.`,
         );
       }
     },
     onError: (err) => {
-      Alert.alert('Request Failed', errorText(err));
+      confirmOrAlert('Request Failed', errorText(err));
     },
   });
 
@@ -1729,13 +1758,13 @@ export function ParentScreenTimeScreen({ route }: ParentScreenProps<'ScreenTime'
     mutationFn: () => resetChildScreenTime(session?.token ?? '', childId ?? 0),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: parentKeys.dashboard });
-      Alert.alert(
+      confirmOrAlert(
         'Screen Time Reset! 🎉',
         `Today's usage for ${child?.full_name ?? 'your child'} has been reset to 0 minutes. LittleNet is now unlocked for them.`,
       );
     },
     onError: (err) => {
-      Alert.alert('Reset Failed', errorText(err));
+      confirmOrAlert('Reset Failed', errorText(err));
     },
   });
 
@@ -1744,13 +1773,13 @@ export function ParentScreenTimeScreen({ route }: ParentScreenProps<'ScreenTime'
     onSuccess: async (data, extra) => {
       await client.invalidateQueries({ queryKey: parentKeys.dashboard });
       setMinutes(String(data.daily_limit_minutes));
-      Alert.alert(
+      confirmOrAlert(
         'Time Extended! ✨',
         `Added ${extra} minutes. New daily allowance is ${data.daily_limit_minutes} minutes. Kids Mode is now unlocked.`,
       );
     },
     onError: (err) => {
-      Alert.alert('Extension Failed', errorText(err));
+      confirmOrAlert('Extension Failed', errorText(err));
     },
   });
 
@@ -1793,12 +1822,13 @@ export function ParentScreenTimeScreen({ route }: ParentScreenProps<'ScreenTime'
   if (!child) return <Screen><EmptyState title="Child not found" body="This child is no longer on your dashboard. Pick another child to manage screen time." actionLabel="Choose another child" onAction={() => setChildId(null)} /></Screen>;
 
   const valid = Number.isInteger(Number(minutes)) && Number(minutes) >= 1 && Number(minutes) <= 1440;
-  const limit = Number(minutes);
+  const bonusToday = child.limit?.bonus_minutes_today ?? 0;
+  const limit = Number(minutes) + bonusToday;
   // Guard: malformed minutes_today would produce a NaN ratio and a broken
   // "NaN%" gauge width. Coerce to 0.
   const rawUsage = Math.min(child.minutes_today / Math.max(limit, 1), 1);
   const usage = Number.isFinite(rawUsage) ? rawUsage : 0;
-  const isLimitReached = Boolean(child.limit?.strict_mode && child.minutes_today >= limit);
+  const isLimitReached = child.limit?.locked ?? Boolean(child.limit?.strict_mode && child.minutes_today >= limit);
   const presets = ['30', '45', '60', '90', '120'];
 
   return (
@@ -2057,8 +2087,8 @@ export function ParentControlsScreen({ route }: ParentScreenProps<'ParentControl
     );
   }
 
-  if (query.isPending || !draft) return <Screen><LoadingState message="Loading controls…" /></Screen>;
   if (query.isError) return <Screen><ErrorState message={errorText(query.error)} onRetry={() => void query.refetch()} /></Screen>;
+  if (query.isPending || !draft) return <Screen><LoadingState message="Loading controls…" /></Screen>;
 
   const set = <K extends keyof ParentControls>(key: K, value: ParentControls[K]) =>
     setDraft((current) => (current ? { ...current, [key]: value } : current));
@@ -2070,6 +2100,7 @@ export function ParentControlsScreen({ route }: ParentScreenProps<'ParentControl
     ['allow_posting', 'Media Creation', 'Capture and upload photos and videos', 'camera', '#D97706'],
     ['allow_discover', 'Discover & Explore', 'Content exploration and search', 'compass', '#DB2777'],
     ['allow_comments', 'Social Comments', 'Allow moderated comments on approved social posts', 'message-square', '#0F766E'],
+    ['allow_ai_creator_chat', 'AI Creator Chat', 'Guided educational chats with safe AI mentors', 'cpu', '#6366F1'],
   ];
 
   return (
@@ -2236,7 +2267,7 @@ export function ParentFollowRequestsScreen(_props: ParentScreenProps<'FollowRequ
       ]);
     },
     onError: () => {
-      Alert.alert(
+      confirmOrAlert(
         'Could not update',
         'This request may already have been handled. Pull to refresh and try again.',
       );
@@ -2543,6 +2574,7 @@ export function ParentNotificationsScreen({ navigation }: ParentScreenProps<'Par
     },
   });
   const rows = query.data?.notifications ?? [];
+  const [selectedBlockedAlert, setSelectedBlockedAlert] = useState<ParentNotification | null>(null);
 
   function open(row: ParentNotification) {
     const value = row.notification_type.toUpperCase();
@@ -2550,7 +2582,8 @@ export function ParentNotificationsScreen({ navigation }: ParentScreenProps<'Par
     if (value.includes('FOLLOW')) navigation.navigate('FollowRequests');
     else if (value.includes('SCREEN_TIME')) navigation.navigate('ScreenTime', { childId });
     else if (value.includes('CONTROL') || value === 'PROFILE_APPROVAL') navigation.navigate('ParentControls', { childId });
-    else if (value.includes('REVIEW') || value.includes('BLOCK') || value.includes('SAFETY') || value.includes('REPORT')) navigation.navigate('ParentSafety');
+    else if (value.includes('BLOCK')) setSelectedBlockedAlert(row);
+    else if (value.includes('REVIEW') || value.includes('SAFETY') || value.includes('REPORT')) navigation.navigate('ParentSafety');
   }
 
   return (
@@ -2635,6 +2668,54 @@ export function ParentNotificationsScreen({ navigation }: ParentScreenProps<'Par
           </Pressable>
         )}
       />
+      <Modal
+        visible={Boolean(selectedBlockedAlert)}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setSelectedBlockedAlert(null)}
+        accessibilityViewIsModal={true}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'center', padding: spacing.lg }}>
+          <Card>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.notificationTitle, styles.notificationTitleBold]}>
+                {selectedBlockedAlert ? humanize(selectedBlockedAlert.notification_type) : 'Blocked Alert'}
+              </Text>
+              <Pressable onPress={() => setSelectedBlockedAlert(null)} hitSlop={8} accessibilityLabel="Close alert">
+                <Feather name="x" size={20} color={colors.muted} />
+              </Pressable>
+            </View>
+            {selectedBlockedAlert?.created_at ? (
+              <View style={{ marginTop: 4 }}>
+                <TimeAgo value={selectedBlockedAlert.created_at} />
+              </View>
+            ) : null}
+            <View style={{ marginTop: spacing.sm }}>
+              <Notice
+                tone="error"
+                message={selectedBlockedAlert?.notification_message || 'Unsafe content was blocked automatically by LittleNet.'}
+              />
+            </View>
+            <Text style={[styles.muted, { marginTop: spacing.xs }]}>
+              This item was blocked before reaching your child or another user. No manual review is required.
+            </Text>
+            <View style={{ marginTop: spacing.md, gap: 8 }}>
+              {selectedBlockedAlert?.child_id ? (
+                <Button
+                  label="View Child Activity"
+                  variant="secondary"
+                  onPress={() => {
+                    const cid = selectedBlockedAlert.child_id;
+                    setSelectedBlockedAlert(null);
+                    navigation.navigate('ParentActivity', { childId: cid });
+                  }}
+                />
+              ) : null}
+              <Button label="Close" onPress={() => setSelectedBlockedAlert(null)} />
+            </View>
+          </Card>
+        </View>
+      </Modal>
     </Screen>
   );
 }

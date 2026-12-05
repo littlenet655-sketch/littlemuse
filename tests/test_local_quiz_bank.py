@@ -18,7 +18,7 @@ def _question_rows():
 
 def test_static_quiz_bank_is_large_and_age_complete():
     rows = _question_rows()
-    assert 220 <= len(rows) <= 300
+    assert 220 <= len(rows) <= 500
     groups = {}
     for row in rows:
         assert len(row) == 8

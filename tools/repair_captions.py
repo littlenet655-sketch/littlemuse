@@ -207,6 +207,87 @@ def seed_fresh_stories() -> dict:
     return {"ok": True, "created": 0}
 
 
+def cleanup_broken_legacy_posts(dry_run: bool = True) -> dict:
+    """Hide legacy ALLOWED posts whose media_path points to missing local/Windows paths."""
+    rows = fetch_all(
+        """SELECT post_id, media_type, media_path
+             FROM posts
+            WHERE moderation_status = 'ALLOWED'
+              AND processing_status = 'ALLOWED'
+              AND UPPER(COALESCE(media_type, 'TEXT')) <> 'TEXT'
+              AND (
+                media_path LIKE 'uploads/posts/%%'
+                OR media_path ~ '^[A-Za-z]:[/\\\\]'
+              )
+            ORDER BY post_id ASC"""
+    ) or []
+    ids = [int(r["post_id"]) for r in rows]
+    if dry_run or not ids:
+        return {"ok": True, "dry_run": bool(dry_run), "blocked": 0 if dry_run else len(ids), "count": len(ids), "post_ids": ids}
+    execute(
+        """UPDATE posts
+              SET moderation_status = 'BLOCKED',
+                  is_safe = FALSE,
+                  processing_error = 'legacy_missing_media'
+            WHERE post_id = ANY(%s)""",
+        (ids,),
+    )
+    return {"ok": True, "dry_run": False, "blocked": len(ids), "count": len(ids), "post_ids": ids}
+
+
+def reconcile_review_events() -> dict:
+    """Close stale OPEN moderation_events and backfill missing OPEN events for REVIEW posts."""
+    stale_rows = fetch_all(
+        """SELECT e.event_id
+             FROM moderation_events e
+             LEFT JOIN posts p ON e.content_type IN ('IMAGE', 'VIDEO', 'TEXT') AND p.post_id = e.content_id
+             LEFT JOIN comments c ON e.content_type = 'COMMENT' AND c.comment_id = e.content_id
+             LEFT JOIN child_messages m ON e.content_type = 'MESSAGE' AND m.child_message_id = e.content_id
+            WHERE e.status = 'OPEN'
+              AND e.decision = 'REVIEW'
+              AND (
+                (e.content_type IN ('IMAGE', 'VIDEO', 'TEXT') AND (p.post_id IS NULL OR p.moderation_status <> 'REVIEW'))
+                OR (e.content_type = 'COMMENT' AND (c.comment_id IS NULL OR c.moderation_status <> 'REVIEW'))
+                OR (e.content_type = 'MESSAGE' AND (m.child_message_id IS NULL OR m.moderation_status <> 'REVIEW'))
+              )"""
+    ) or []
+    stale_ids = [int(r["event_id"]) for r in stale_rows]
+    if stale_ids:
+        execute(
+            """UPDATE moderation_events
+                  SET status = 'RESOLVED'
+                WHERE event_id = ANY(%s)""",
+            (stale_ids,),
+        )
+
+    missing_posts = fetch_all(
+        """SELECT p.post_id, p.child_id, COALESCE(p.media_type, 'IMAGE') AS media_type
+             FROM posts p
+            WHERE p.moderation_status = 'REVIEW'
+              AND COALESCE(p.processing_status, '') NOT IN ('BLOCKED', 'FAILED')
+              AND NOT EXISTS (
+                SELECT 1 FROM moderation_events e
+                 WHERE e.content_type IN ('IMAGE', 'VIDEO', 'TEXT')
+                   AND e.content_id = p.post_id
+                   AND e.status = 'OPEN'
+                   AND e.decision = 'REVIEW'
+              )"""
+    ) or []
+    created = 0
+    for row in missing_posts:
+        mtype = str(row.get("media_type") or "IMAGE").upper()
+        if mtype not in {"IMAGE", "VIDEO", "TEXT"}:
+            mtype = "IMAGE"
+        execute(
+            """INSERT INTO moderation_events(child_id, content_type, content_id, decision, reason, status)
+               VALUES(%s, %s, %s, 'REVIEW', 'Backfilled review event for queued post', 'OPEN')""",
+            (int(row["child_id"]), mtype, int(row["post_id"])),
+        )
+        created += 1
+
+    return {"ok": True, "closed_stale": len(stale_ids), "backfilled_posts": created}
+
+
 def _fetch_thumb_image(url: str, media_type: str):
     import io
     import shutil

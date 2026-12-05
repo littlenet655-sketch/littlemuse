@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   Easing,
   FlatList,
@@ -14,6 +13,7 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { IgIcon } from '../../components/IgIcon';
+import { showAlert } from '../../ui/alerts';
 import { useIsFocused } from '@react-navigation/native';
 import type { InfiniteData } from '@tanstack/react-query';
 import { recordImpressionBatch, type FeedItem, type FeedPage } from '../../api/kidsFeed';
@@ -561,7 +561,7 @@ export function ReelsScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
     if (!session) return;
     const target = engagementTarget(item);
     if (!target) {
-      Alert.alert('Could not like', 'This reel cannot be liked right now. Please try another one.');
+      showAlert('Could not like', 'This reel cannot be liked right now. Please try another one.');
       return;
     }
     const { sourceType, sourceId } = target;
@@ -594,7 +594,7 @@ export function ReelsScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
         { queryKey: kidsKeys.reels },
         (old) => update(old, item.viewer_liked ?? false, item.likes ?? 0),
       );
-      Alert.alert('Could not like', 'Your like could not be saved. Check your connection and try again.');
+      showAlert('Could not like', 'Your like could not be saved. Check your connection and try again.');
     } finally {
       toggleBusyRef.current.delete(busyKey);
     }
@@ -604,7 +604,7 @@ export function ReelsScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
     if (!session) return;
     const target = engagementTarget(item);
     if (!target) {
-      Alert.alert('Could not save', 'This reel cannot be saved right now. Please try another one.');
+      showAlert('Could not save', 'This reel cannot be saved right now. Please try another one.');
       return;
     }
     const { sourceType, sourceId } = target;
@@ -636,7 +636,7 @@ export function ReelsScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
         { queryKey: kidsKeys.reels },
         (old) => update(old, item.viewer_saved ?? false),
       );
-      Alert.alert('Could not save', 'Your save could not be recorded. Check your connection and try again.');
+      showAlert('Could not save', 'Your save could not be recorded. Check your connection and try again.');
     } finally {
       toggleBusyRef.current.delete(busyKey);
     }
@@ -653,7 +653,7 @@ export function ReelsScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
     }
     // Curated reels cannot leave the app: show the boundary notice without
     // recording a share, since no share actually happened.
-    Alert.alert(
+    showAlert(
       'Sharing stays inside LittleMuse',
       'Curated learning reels cannot be sent through unrestricted external apps from a child account. Save it to revisit it safely.',
     );

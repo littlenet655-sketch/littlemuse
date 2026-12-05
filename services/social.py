@@ -1,3 +1,4 @@
+import os
 from database.connection import fetch_all, fetch_one, execute
 from services.controls import effective_categories, controls_for_child, feature_allowed, quiet_hours_state
 from services.request_cache import memo as _req_memo
@@ -222,7 +223,9 @@ def parent_notify(child_id,kind,message,url=None):
 def post_visible_to(viewer_id,post_id):
     if not child_surface_open(viewer_id):return None
     cats=effective_categories(viewer_id);age_group=_age_group(viewer_id)
-    post=fetch_one("""SELECT p.* FROM posts p
+    post=fetch_one("""SELECT p.*,u.full_name,u.username,cp.profile_picture FROM posts p
+      JOIN users u ON u.user_id=p.child_id
+      LEFT JOIN child_profiles cp ON cp.child_id=p.child_id
       WHERE p.post_id=%s
         AND ((p.moderation_status='ALLOWED' AND p.is_safe=TRUE AND p.processing_status='ALLOWED')
              OR (p.child_id=%s AND p.moderation_status='REVIEW'))
@@ -238,22 +241,44 @@ def post_visible_to(viewer_id,post_id):
     if post.get('is_story') and not feature_allowed(viewer_id,'stories'):return None
     return post
 
+def _profile_media_renderable(row):
+    """Hide legacy missing-file and Windows-temp media paths from profile grids."""
+    media_type = str((row or {}).get('media_type') or 'TEXT').upper()
+    if media_type == 'TEXT':
+        return True
+    ref = str((row or {}).get('media_path') or '').strip()
+    if not ref:
+        return False
+    if ref.startswith(('https://', 'http://', 'uploads/r2/', 'static/')):
+        return True
+    if ref.startswith('uploads/'):
+        return os.path.exists(ref)
+    return False
+
+
 def visible_profile_posts(viewer_id,target_id,limit=60):
     if viewer_id == target_id:
-        return fetch_all("""SELECT p.*,
+        rows = fetch_all("""SELECT p.*,u.full_name,u.username,cp.profile_picture,
           EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.post_id AND l.child_id=%s) AS viewer_liked,
           EXISTS(SELECT 1 FROM saved_posts s WHERE s.post_id=p.post_id AND s.child_id=%s) AS viewer_saved,
           ARRAY(SELECT tag FROM post_tags t WHERE t.post_id=p.post_id ORDER BY tag_id) AS tags
-          FROM posts p WHERE p.child_id=%s AND p.is_story=FALSE
+          FROM posts p
+          JOIN users u ON u.user_id=p.child_id
+          LEFT JOIN child_profiles cp ON cp.child_id=p.child_id
+          WHERE p.child_id=%s AND p.is_story=FALSE
           AND ((p.moderation_status='ALLOWED' AND p.is_safe=TRUE AND p.processing_status='ALLOWED') OR p.moderation_status='REVIEW')
           ORDER BY p.created_at DESC LIMIT %s""",(viewer_id,viewer_id,target_id,limit))
-    rows=fetch_all("""SELECT p.*,
+        return [p for p in rows if _profile_media_renderable(p)]
+    rows=fetch_all("""SELECT p.*,u.full_name,u.username,cp.profile_picture,
       EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.post_id AND l.child_id=%s) AS viewer_liked,
       EXISTS(SELECT 1 FROM saved_posts s WHERE s.post_id=p.post_id AND s.child_id=%s) AS viewer_saved,
       ARRAY(SELECT tag FROM post_tags t WHERE t.post_id=p.post_id ORDER BY tag_id) AS tags
-      FROM posts p WHERE p.child_id=%s AND p.is_story=FALSE
+      FROM posts p
+      JOIN users u ON u.user_id=p.child_id
+      LEFT JOIN child_profiles cp ON cp.child_id=p.child_id
+      WHERE p.child_id=%s AND p.is_story=FALSE
       AND p.moderation_status='ALLOWED' AND p.is_safe=TRUE AND p.processing_status='ALLOWED' ORDER BY p.created_at DESC LIMIT %s""",(viewer_id,viewer_id,target_id,limit))
-    return [p for p in rows if post_visible_to(viewer_id,p['post_id'])]
+    return [p for p in rows if _profile_media_renderable(p) and post_visible_to(viewer_id,p['post_id'])]
 
 
 def is_post_shareable_to(post_id, sender_id, receiver_id):

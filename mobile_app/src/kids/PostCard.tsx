@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, Easing, Image as RNImage, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Image as RNImage, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { confirmAlert, showAlert } from '../ui/alerts';
 import { Image } from 'expo-image';
 import { Feather } from '@expo/vector-icons';
 import type { InfiniteData } from '@tanstack/react-query';
@@ -188,13 +189,11 @@ export function PostCard({
 
   function confirmDelete() {
     setMenuOpen(false);
-    Alert.alert(
+    confirmAlert(
       'Delete this post?',
       'It will be removed for everyone and cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () => void doDelete() },
-      ],
+      () => void doDelete(),
+      'Delete',
     );
   }
 
@@ -344,12 +343,12 @@ export function PostCard({
     const { sourceType } = engagement;
     if (sourceType === 'SOCIAL') {
       if (onControlledShare) onControlledShare();
-      else Alert.alert('Sharing is protected', 'Open this post to send it only to an approved LittleMuse friend.');
+      else showAlert('Sharing is protected', 'Open this post to send it only to an approved LittleMuse friend.');
       return;
     }
     // Curated content cannot leave the app: show the boundary notice without
     // recording a share, since no share actually happened.
-    Alert.alert(
+    showAlert(
       'Sharing stays inside LittleMuse',
       'Curated learning content cannot be sent through unrestricted external apps from a child account. You can save it and revisit it safely here.',
     );

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Dimensions, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Dimensions, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { confirmAlert } from '../../ui/alerts';
 import { Feather } from '@expo/vector-icons';
 import { ApiError } from '../../api/client';
 import { fetchOtherProfile } from '../../api/kidsProfiles';
@@ -200,10 +201,7 @@ export function OtherProfileScreen({ route, navigation }: ChildScreenProps<'Othe
     };
     if (followState === 'following') {
       // Instagram confirms before unfollowing; avoids accidental taps.
-      Alert.alert('Unfollow', `Unfollow ${displayName}?`, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Unfollow', style: 'destructive', onPress: () => void doToggle('Unfollowed.') },
-      ]);
+      confirmAlert('Unfollow', `Unfollow ${displayName}?`, () => void doToggle('Unfollowed.'), 'Unfollow');
       return;
     }
     if (followState === 'requested') {

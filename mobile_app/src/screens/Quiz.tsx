@@ -156,7 +156,7 @@ export function QuizScreen({ navigation, route }: ChildScreenProps<'Quiz'>) {
       const stored = await loadPendingDestination(secureStoreBackend);
       const destination = resolveQuizDestination(stored);
       await clearPendingDestination(secureStoreBackend);
-      await queryClient.invalidateQueries({ queryKey: kidsKeys.reels });
+      void queryClient.invalidateQueries({ queryKey: kidsKeys.reels });
       if (params.returnTo === 'ReelsTab' && navigation.canGoBack()) navigation.goBack();
       else navigation.reset({ index: 0, routes: [{ name: destination }] });
     } catch (err) {
@@ -215,7 +215,7 @@ export function QuizScreen({ navigation, route }: ChildScreenProps<'Quiz'>) {
           if (action === 'refill') void load(true);
           else if (required || params.returnTo === 'ReelsTab') void completeQuiz();
           else setPhase('complete');
-        }, 1100);
+        }, 500);
         return;
       }
 

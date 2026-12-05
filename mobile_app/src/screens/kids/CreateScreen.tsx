@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, Alert } from 'react-native';
+import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { showActionAlert } from '../../ui/alerts';
 import { Feather } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useVideoPlayer } from 'expo-video';
@@ -280,17 +281,17 @@ export function CreateScreen({ navigation, route }: ChildScreenProps<'KidsTabs'>
 
   function closeComposer() {
     if (hasDraft && !busy) {
-      Alert.alert(
+      showActionAlert(
         'Keep this draft?',
         'You can save it and continue later, keep editing, or discard it permanently.',
         [
-          { text: 'Keep editing', style: 'cancel' },
+          { label: 'Keep editing', style: 'cancel' },
           {
-            text: 'Save & close',
+            label: 'Save & close',
             onPress: () => { void persistDraftNow().then(performClose); },
           },
           {
-            text: 'Discard',
+            label: 'Discard',
             style: 'destructive',
             onPress: () => {
               void clearCreateDraft(draftUserId, kind).finally(performClose);
@@ -316,13 +317,13 @@ export function CreateScreen({ navigation, route }: ChildScreenProps<'KidsTabs'>
     const sub = navigation.addListener('beforeRemove', (e) => {
       if (busy || isDiscardingRef.current) return; // a share in flight or intentional discard must not be interrupted
       e.preventDefault();
-      Alert.alert(
+      showActionAlert(
         'Keep this draft?',
         'Save it for later or discard it permanently.',
         [
-          { text: 'Keep editing', style: 'cancel', onPress: () => {} },
+          { label: 'Keep editing', style: 'cancel', onPress: () => {} },
           {
-            text: 'Save & leave',
+            label: 'Save & leave',
             onPress: () => {
               void persistDraftNow().then(() => {
                 isDiscardingRef.current = true;
@@ -331,7 +332,7 @@ export function CreateScreen({ navigation, route }: ChildScreenProps<'KidsTabs'>
             },
           },
           {
-            text: 'Discard',
+            label: 'Discard',
             style: 'destructive',
             onPress: () => {
               void clearCreateDraft(draftUserId, kind).finally(() => {
@@ -570,10 +571,10 @@ export function CreateScreen({ navigation, route }: ChildScreenProps<'KidsTabs'>
             <Pressable style={styles.pickOption} accessibilityRole="button" accessibilityLabel="Capture media with camera"
               onPress={() => {
                 if (!allowVideoForPost) { void choose(() => capturePostMedia(isVideo ? 'video' : 'image', maxVideoDurationFor(kind))); return; }
-                Alert.alert('Camera', 'What would you like to capture?', [
-                  { text: 'Photo', onPress: () => void choose(() => capturePostMedia('image')) },
-                  { text: 'Video', onPress: () => void choose(() => capturePostMedia('video', maxVideoDurationFor(kind))) },
-                  { text: 'Cancel', style: 'cancel' },
+                showActionAlert('Camera', 'What would you like to capture?', [
+                  { label: 'Photo', onPress: () => void choose(() => capturePostMedia('image')) },
+                  { label: 'Video', onPress: () => void choose(() => capturePostMedia('video', maxVideoDurationFor(kind))) },
+                  { label: 'Cancel', style: 'cancel' },
                 ]);
               }}>
               <View style={[styles.pickIconCircle, { backgroundColor: '#F2F2F2' }]}><Feather name="camera" size={24} color={colors.ink} /></View>

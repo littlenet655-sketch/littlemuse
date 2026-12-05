@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Animated, BackHandler, Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Animated, BackHandler, Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { confirmAlert } from '../../ui/alerts';
 import { Feather } from '@expo/vector-icons';
 import { useVideoPlayer } from 'expo-video';
 import { useIsFocused } from '@react-navigation/native';
@@ -263,13 +264,11 @@ export function StoriesScreen({ navigation, route }: ChildScreenProps<'Stories'>
   }
 
   function confirmDeleteStory() {
-    Alert.alert(
+    confirmAlert(
       'Delete this story?',
       'It will be removed for everyone and cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () => void doDeleteStory() },
-      ],
+      () => void doDeleteStory(),
+      'Delete',
     );
   }
 

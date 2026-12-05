@@ -14,10 +14,10 @@ import type { ChildScreenProps } from '../../navigation/types';
 import { queryClient, useIsOnline } from '../../query/client';
 import { kidsKeys } from '../../query/keys';
 import { Avatar } from '../../ui/social';
-import { DisabledFeature, EmptyState, ErrorState, GateNotice, OfflineBanner } from '../../ui/components';
+import { Button, DisabledFeature, EmptyState, ErrorState, GateNotice, OfflineBanner } from '../../ui/components';
 import { ApiError } from '../../api/client';
 import { useDebouncedSearch } from '../../kids/useSearch';
-import { colors } from '../../ui/tokens';
+import { colors, spacing } from '../../ui/tokens';
 import { IgIcon } from '../../components/IgIcon';
 
 /**
@@ -194,7 +194,10 @@ export function DiscoverScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
   const prevDebouncedRef = useRef(debounced);
   useEffect(() => {
     if (prevDebouncedRef.current !== debounced) {
-      if (!prevDebouncedRef.current.trim() && debounced.trim()) {
+      const trimmed = debounced.trim();
+      if (trimmed.startsWith('#')) {
+        setKind('Posts');
+      } else if (!prevDebouncedRef.current.trim() && trimmed) {
         setKind('People');
       }
       prevDebouncedRef.current = debounced;
@@ -477,6 +480,17 @@ export function DiscoverScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
               ))}
             </View>
           ) : null}
+        </View>
+      ) : null}
+
+      {kind === 'People' && !loading && !error && kids.length === 0 && hasAnyContent ? (
+        <View style={{ paddingHorizontal: spacing.md }}>
+          <EmptyState
+            icon="users"
+            title="No matching people"
+            body={`No accounts matched "${debounced.trim()}". Matching posts or topics are ready in Posts.`}
+          />
+          <Button label="Show matching Posts" variant="secondary" onPress={() => setKind('Posts')} />
         </View>
       ) : null}
 

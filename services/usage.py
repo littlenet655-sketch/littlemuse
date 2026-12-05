@@ -194,7 +194,7 @@ def _limit_and_used(child_id):
         hit = _lock_cache.get(int(child_id))
         if hit and _time.monotonic() - hit[0] < _LOCK_CACHE_TTL_SECONDS:
             return hit[1], hit[2]
-    lim=fetch_one('SELECT * FROM child_time_limits WHERE child_id=%s',(child_id,))
+    lim=fetch_one('SELECT *, (bonus_date = CURRENT_DATE) AS bonus_active_today FROM child_time_limits WHERE child_id=%s',(child_id,))
     used=minutes_today(child_id) if lim else 0
     if cacheable:
         if len(_lock_cache) > 2000:
@@ -212,7 +212,8 @@ def lock_state(child_id):
     # follow-up). bonus_date lets stale grants expire without a midnight cron;
     # the enforcement check always reads the effective limit, never trusts
     # client-side math.
-    bonus=int(lim.get('bonus_minutes') or 0) if lim.get('bonus_date')==date.today() else 0
+    bonus_active = lim['bonus_active_today'] if 'bonus_active_today' in lim else (lim.get('bonus_date')==date.today())
+    bonus=int(lim.get('bonus_minutes') or 0) if bonus_active else 0
     effective=int(lim['daily_limit_minutes'])+bonus
     remaining=max(0,effective-used);locked=bool(lim['strict_mode'] and remaining<=0)
     if lim['strict_mode']:
@@ -228,9 +229,10 @@ def effective_daily_limit(child_id):
     """Today's enforceable allowance: base limit plus any same-day bonus."""
     if is_demo_unlimited(child_id):
         return 24 * 60
-    lim=fetch_one('SELECT * FROM child_time_limits WHERE child_id=%s',(child_id,))
+    lim=fetch_one('SELECT *, (bonus_date = CURRENT_DATE) AS bonus_active_today FROM child_time_limits WHERE child_id=%s',(child_id,))
     if not lim:return 60
-    bonus=int(lim.get('bonus_minutes') or 0) if lim.get('bonus_date')==date.today() else 0
+    bonus_active = lim['bonus_active_today'] if 'bonus_active_today' in lim else (lim.get('bonus_date')==date.today())
+    bonus=int(lim.get('bonus_minutes') or 0) if bonus_active else 0
     return int(lim['daily_limit_minutes'])+bonus
 
 

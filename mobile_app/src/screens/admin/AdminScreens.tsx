@@ -1,14 +1,17 @@
 import { useState } from 'react';
-import { Alert, FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { confirmAlert } from '../../ui/alerts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   deactivateAdminUser,
   fetchAdminAudit,
   fetchAdminDashboard,
+  fetchAdminReports,
   fetchAdminReview,
   fetchAdminReviews,
   fetchAdminUsers,
+  resolveAdminReport,
   resolveAdminReview,
   updateAdminDemoUnlimited,
   updateAdminUserStatus,
@@ -168,6 +171,7 @@ export function AdminHomeScreen({ navigation }: AdminScreenProps<'AdminHome'>) {
         )}
 
         <DemoBoostCard />
+        <Menu label="Moderation & Reports" body="Review flagged content and child reports" onPress={() => navigation.navigate('AdminReviews')} />
         <Menu label="Manage accounts" body="Search, pause or reactivate accounts" onPress={() => navigation.navigate('AdminUsers')} />
         <Menu label="Admin activity" body="See recent account actions" onPress={() => navigation.navigate('AdminAudit')} />
         <Button label="Log out" variant="secondary" onPress={() => void signOut()} />
@@ -182,9 +186,59 @@ function Menu({ label, body, onPress }: { label: string; body: string; onPress: 
 
 export function AdminReviewsScreen({ navigation }: AdminScreenProps<'AdminReviews'>) {
   const { session } = useAuth();
+  const client = useQueryClient();
   const query = useQuery({ queryKey: adminKeys.reviews, queryFn: () => fetchAdminReviews(session?.token ?? ''), enabled: Boolean(session) });
+  const reportsQuery = useQuery({ queryKey: ['admin', 'reports'], queryFn: () => fetchAdminReports(session?.token ?? ''), enabled: Boolean(session) });
+  const reportMutation = useMutation({
+    mutationFn: ({ reportId, status }: { reportId: number; status: 'RESOLVED' | 'DISMISSED' }) =>
+      resolveAdminReport(session?.token ?? '', reportId, status),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['admin', 'reports'] });
+    },
+  });
   const events = query.data?.events ?? [];
-  return <Screen><FlatList data={events} keyExtractor={(event) => String(event.event_id)} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />} ListHeaderComponent={<BrandHeader title="Moderation queue" subtitle="The server returns at most 100 open REVIEW events, newest first." />} ListEmptyComponent={query.isPending ? <LoadingState message="Loading review queue…" /> : query.isError ? <ErrorState message={errorText(query.error)} onRetry={() => void query.refetch()} /> : <EmptyState title="Moderation queue clear" body="Open review events will appear here." />} renderItem={({ item: event }) => <Pressable accessibilityRole="button" style={[styles.menu, Number(event.risk_score) >= 0.7 && styles.highRiskMenu]} onPress={() => navigation.navigate('AdminReview', { eventId: event.event_id })}><View style={styles.rowBetween}><CategoryBadge label={event.content_type} /><TimeAgo value={event.created_at} /></View><Text style={styles.title}>{event.full_name ?? event.username ?? `Child ${event.child_id}`}</Text><Text style={styles.body}>{event.reason || 'Requires moderator review'}</Text><Text style={styles.muted}>Risk evidence: {String(event.risk_score ?? 'not provided')} · {event.preview?.media_type ? humanize(event.preview.media_type) : 'text summary'}</Text></Pressable>} /></Screen>;
+  const reports = reportsQuery.data?.reports ?? [];
+  return (
+    <Screen>
+      <FlatList
+        data={events}
+        keyExtractor={(event) => String(event.event_id)}
+        refreshControl={<RefreshControl refreshing={query.isRefetching || reportsQuery.isRefetching} onRefresh={() => void Promise.all([query.refetch(), reportsQuery.refetch()])} />}
+        ListHeaderComponent={<BrandHeader title="Moderation queue" subtitle="The server returns at most 100 open REVIEW events, newest first." />}
+        ListEmptyComponent={query.isPending ? <LoadingState message="Loading review queue…" /> : query.isError ? <ErrorState message={errorText(query.error)} onRetry={() => void query.refetch()} /> : <EmptyState title="Moderation queue clear" body="Open review events will appear here." />}
+        renderItem={({ item: event }) => (
+          <Pressable accessibilityRole="button" style={[styles.menu, Number(event.risk_score) >= 0.7 && styles.highRiskMenu]} onPress={() => navigation.navigate('AdminReview', { eventId: event.event_id })}>
+            <View style={styles.rowBetween}><CategoryBadge label={event.content_type} /><TimeAgo value={event.created_at} /></View>
+            <Text style={styles.title}>{event.full_name ?? event.username ?? `Child ${event.child_id}`}</Text>
+            <Text style={styles.body}>{event.reason || 'Requires moderator review'}</Text>
+            <Text style={styles.muted}>Risk evidence: {String(event.risk_score ?? 'not provided')} · {event.preview?.media_type || event.preview?.message_type ? humanize(String(event.preview?.media_type || event.preview?.message_type)) : 'text summary'}</Text>
+          </Pressable>
+        )}
+        ListFooterComponent={
+          reports.length > 0 ? (
+            <View style={{ marginTop: spacing.md, gap: 8 }}>
+              <BrandHeader title={`Child reports (${reports.length})`} subtitle="Reports filed by child accounts." />
+              {reports.map((r) => (
+                <Card key={`report:${r.report_id}`}>
+                  <View style={styles.rowBetween}><CategoryBadge label={`${r.target_type} #${r.target_id}`} /><TimeAgo value={r.created_at} /></View>
+                  <Text style={styles.title}>Reporter: {r.reporter_name ?? r.reporter_username ?? `Child ${r.reporter_id}`}</Text>
+                  <Text style={styles.body}>Reason: {r.reason}</Text>
+                  {r.details ? <Text style={styles.muted}>{r.details}</Text> : null}
+                  <Text style={styles.muted}>Status: {humanize(r.status)}</Text>
+                  {(r.status === 'OPEN' || r.status === 'REVIEWING') ? (
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                      <Button label="Resolve" disabled={reportMutation.isPending} onPress={() => reportMutation.mutate({ reportId: r.report_id, status: 'RESOLVED' })} />
+                      <Button label="Dismiss" variant="secondary" disabled={reportMutation.isPending} onPress={() => reportMutation.mutate({ reportId: r.report_id, status: 'DISMISSED' })} />
+                    </View>
+                  ) : null}
+                </Card>
+              ))}
+            </View>
+          ) : null
+        }
+      />
+    </Screen>
+  );
 }
 
 export function AdminReviewScreen({ navigation, route }: AdminScreenProps<'AdminReview'>) {
@@ -202,9 +256,15 @@ export function AdminReviewScreen({ navigation, route }: AdminScreenProps<'Admin
   if (query.isPending) return <Screen><LoadingState message="Loading review detail…" /></Screen>;
   if (query.isError || !query.data) return <Screen><ErrorState message={errorText(query.error, 'Review unavailable.')} onRetry={() => void query.refetch()} /></Screen>;
   const { event, preview } = query.data;
-  const isVideo = (preview?.media_type ?? '').toUpperCase() === 'VIDEO';
+  const mediaType = String(preview?.media_type || preview?.message_type || '').toUpperCase();
+  const isVideo = mediaType === 'VIDEO';
   const previewImage = !isVideo ? preview?.media_url : preview?.poster_url;
-  return <Screen><ScrollView><BrandHeader title="Moderation detail" subtitle="Final actions are confirmed by the backend and recorded in the audit history." /><Card><View style={styles.rowBetween}><CategoryBadge label={event.content_type} /><TimeAgo value={event.created_at} /></View><Text style={styles.title}>{event.full_name ?? event.username ?? `Child ${event.child_id}`}</Text>{isVideo && preview?.media_url ? <View style={styles.videoPreviewWrapper}><VideoMedia source={preview.media_url} posterUrl={preview.poster_url} height={300} /><View style={styles.quarantineBadge}><Feather name="shield" size={12} color="#FFFFFF" /><Text style={styles.quarantineBadgeText}>QUARANTINE PREVIEW • LittleNet Safety Review</Text></View></View> : null}{previewImage && !isVideo ? <Image source={{ uri: previewImage, headers: { Authorization: `Bearer ${session?.token ?? ''}` } }} resizeMode="cover" style={styles.preview} /> : null}{preview?.caption ? <Text style={styles.body}>{preview.caption}</Text> : null}{preview?.comment_text ? <Text style={styles.body}>{preview.comment_text}</Text> : null}{preview?.message_text ? <Text style={styles.body}>{preview.message_text}</Text> : null}<Text style={styles.body}>{event.reason || 'No public-facing reason supplied.'}</Text><Text style={styles.muted}>Status: {event.status} · decision: {event.decision} · risk: {String(event.risk_score ?? 'not provided')}</Text><Field label="Moderator notes (optional)" value={notes} onChangeText={setNotes} multiline />{mutation.error ? <Notice message={errorText(mutation.error)} /> : null}{mutation.isSuccess && mutation.data.status === 'OPEN' ? <Notice tone="ok" message="Escalation recorded. This event remains open for a final decision." /> : null}<Button label="Approve" loading={mutation.isPending} onPress={() => mutation.mutate('APPROVE')} /><Button label="Block" variant="secondary" disabled={mutation.isPending} onPress={() => mutation.mutate('BLOCK')} /><Button label="Escalate" variant="secondary" disabled={mutation.isPending} onPress={() => mutation.mutate('ESCALATE')} /></Card></ScrollView></Screen>;
+  const previewSource = previewImage
+    ? previewImage.includes('X-Amz-Signature=') || previewImage.includes('.r2.cloudflarestorage.com') || !session?.token
+      ? { uri: previewImage }
+      : { uri: previewImage, headers: { Authorization: `Bearer ${session.token}` } }
+    : null;
+  return <Screen><ScrollView><BrandHeader title="Moderation detail" subtitle="Final actions are confirmed by the backend and recorded in the audit history." /><Card><View style={styles.rowBetween}><CategoryBadge label={event.content_type} /><TimeAgo value={event.created_at} /></View><Text style={styles.title}>{event.full_name ?? event.username ?? `Child ${event.child_id}`}</Text>{isVideo && preview?.media_url ? <View style={styles.videoPreviewWrapper}><VideoMedia source={preview.media_url} posterUrl={preview.poster_url} height={300} /><View style={styles.quarantineBadge}><Feather name="shield" size={12} color="#FFFFFF" /><Text style={styles.quarantineBadgeText}>QUARANTINE PREVIEW • LittleNet Safety Review</Text></View></View> : null}{previewSource && !isVideo ? <Image source={previewSource} resizeMode="cover" style={styles.preview} /> : null}{preview?.caption ? <Text style={styles.body}>{preview.caption}</Text> : null}{preview?.comment_text ? <Text style={styles.body}>{preview.comment_text}</Text> : null}{preview?.message_text ? <Text style={styles.body}>{preview.message_text}</Text> : null}<Text style={styles.body}>{event.reason || 'No public-facing reason supplied.'}</Text><Text style={styles.muted}>Status: {event.status} · decision: {event.decision} · risk: {String(event.risk_score ?? 'not provided')}</Text><Field label="Moderator notes (optional)" value={notes} onChangeText={setNotes} multiline />{mutation.error ? <Notice message={errorText(mutation.error)} /> : null}{mutation.isSuccess && mutation.data.status === 'OPEN' ? <Notice tone="ok" message="Escalation recorded. This event remains open for a final decision." /> : null}<Button label="Approve" loading={mutation.isPending} onPress={() => mutation.mutate('APPROVE')} /><Button label="Block" variant="secondary" disabled={mutation.isPending} onPress={() => mutation.mutate('BLOCK')} /><Button label="Escalate" variant="secondary" disabled={mutation.isPending} onPress={() => mutation.mutate('ESCALATE')} /></Card></ScrollView></Screen>;
 }
 
 export function AdminUsersScreen(_props: AdminScreenProps<'AdminUsers'>) {
@@ -248,17 +308,11 @@ export function AdminUsersScreen(_props: AdminScreenProps<'AdminUsers'>) {
   /** Only ACTIVE/SUSPENDED are togglable from mobile. Activating a pending or
       deactivated account could bypass its verification flow, so those stay read-only. */
   function confirmDelete(user: { user_id: number; full_name?: string }) {
-    Alert.alert(
+    confirmAlert(
       'Delete account?',
       `This will deactivate ${user.full_name || 'this account'} and sign it out on all devices.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => deleteMutation.mutate(user.user_id),
-        },
-      ],
+      () => deleteMutation.mutate(user.user_id),
+      'Delete',
     );
   }
 

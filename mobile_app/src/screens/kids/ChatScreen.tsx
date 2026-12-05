@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, FlatList, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, FlatList, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { showActionAlert } from '../../ui/alerts';
 import { Feather } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
 import { completeChatUpload, fetchChat, fetchChatUpdates, MESSAGE_REACTION_EMOJIS, reactToMessage, requestChatUploadSession, sendChatText, sendTyping, sharePostToChat, type ChatMessage } from '../../api/kidsChat';
@@ -203,12 +204,30 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
       try {
         // after_id=0 is valid: the server returns everything newer, so an
         // empty chat still picks up the peer's first message live.
+        const hasPendingOwn = messagesRef.current.some(
+          (x) => ownId !== 0 && x.sender_child_id === ownId && isChatMessagePending(x, true),
+        );
+        const minPendingId = hasPendingOwn
+          ? messagesRef.current.reduce(
+              (m, x) =>
+                ownId !== 0 && x.sender_child_id === ownId && isChatMessagePending(x, true) && x.child_message_id > 0
+                  ? Math.min(m, x.child_message_id)
+                  : m,
+              Number.MAX_SAFE_INTEGER,
+            )
+          : Number.MAX_SAFE_INTEGER;
         const maxId = messagesRef.current.reduce((m, x) => Math.max(m, x.child_message_id), 0);
-        const res = await fetchChatUpdates(session.token, peerId, maxId);
+        const afterId = minPendingId < Number.MAX_SAFE_INTEGER ? Math.max(0, minPendingId - 1) : maxId;
+        const res = await fetchChatUpdates(session.token, peerId, afterId);
         if (cancelled) return;
         if (res.messages?.length) {
           idle = 0;
-          setMessages((prev) => dedupeChat([...prev, ...res.messages]));
+          setMessages((prev) => {
+            const byId = new Map<number, ChatMessage>();
+            for (const row of prev) byId.set(row.child_message_id, row);
+            for (const row of res.messages) byId.set(row.child_message_id, row);
+            return dedupeChat(Array.from(byId.values()));
+          });
         } else {
           idle += 1;
         }
@@ -326,11 +345,21 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
       }
     } catch (err) {
       // Drop the optimistic bubble and restore the text so the child can
-      // retry; do not leave a phantom message in the thread.
+      // retry; do not leave a phantom message in the thread. If the server
+      // timed out or returned 409 after already saving the message, refresh
+      // silently so it appears immediately without leaving the screen.
       setMessages((prev) => prev.filter((m) => m.child_message_id !== optimisticId));
-      setText(outgoing);
-      setReplyTo(replying);
-      setSendError(err instanceof ApiError && err.code.includes('blocked') ? CHAT_BLOCKED_COPY : 'Could not send. Tap Retry to try again.');
+      const isAmbiguous =
+        (err instanceof ApiError && (err.status === 408 || err.status === 409 || err.code === 'timeout'))
+        || (err instanceof Error && err.name === 'AbortError');
+      if (isAmbiguous) {
+        setSendError('Still checking your message — updating chat…');
+        void load('silent').then(() => setSendError(''));
+      } else {
+        setText(outgoing);
+        setReplyTo(replying);
+        setSendError(err instanceof ApiError && err.code.includes('blocked') ? CHAT_BLOCKED_COPY : 'Could not send. Tap Retry to try again.');
+      }
     } finally {
       setSending(false);
     }
@@ -422,13 +451,13 @@ export function ChatScreen({ route, navigation }: ChildScreenProps<'Chat'>) {
 
   function openAttachmentPicker() {
     if (mediaUploading || sending) return;
-    Alert.alert(
+    showActionAlert(
       'Send media',
       'Photos and videos are safety-checked before your friend can see them.',
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Photo', onPress: () => void sendMedia('image') },
-        { text: 'Video', onPress: () => void sendMedia('video') },
+        { label: 'Cancel', style: 'cancel' },
+        { label: 'Photo', onPress: () => void sendMedia('image') },
+        { label: 'Video', onPress: () => void sendMedia('video') },
       ],
     );
   }

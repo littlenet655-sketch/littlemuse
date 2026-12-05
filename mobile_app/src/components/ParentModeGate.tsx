@@ -20,7 +20,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   Linking,
   Platform,
@@ -28,6 +27,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { showAlert } from '../ui/alerts';
 import {
   installParentGateInvalidation,
   isParentAuthorized,
@@ -49,11 +49,11 @@ export async function ensureParentAuthForAction(): Promise<boolean> {
   const outcome = await requireParentAuth();
   if (outcome.ok) return true;
   if (outcome.reason === 'cancelled') {
-    Alert.alert('Authentication cancelled', 'The action was not performed.');
+    showAlert('Authentication cancelled', 'The action was not performed.');
   } else if (outcome.reason === 'no_credential') {
-    Alert.alert('Screen lock required', NO_LOCK_MESSAGE);
+    showAlert('Screen lock required', NO_LOCK_MESSAGE);
   } else {
-    Alert.alert(
+    showAlert(
       'Authentication failed',
       outcome.message ?? 'Could not verify it is you. Please try again.',
     );

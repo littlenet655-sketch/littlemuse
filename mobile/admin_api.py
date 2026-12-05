@@ -287,3 +287,47 @@ def register_mobile_admin_api(bp):
         )
         return jsonify(ok=True, events=_clean(rows))
 
+    @bp.route('/api/mobile/v1/admin/reports')
+    @_require_mobile('ADMIN')
+    def mobile_admin_reports():
+        rows = fetch_all(
+            """SELECT r.report_id,r.reporter_id,u.full_name AS reporter_name,u.username AS reporter_username,
+                      r.target_type,r.target_id,r.reason,r.details,r.status,r.created_at
+               FROM reports r
+               JOIN users u ON u.user_id=r.reporter_id
+               ORDER BY (r.status IN ('OPEN','REVIEWING')) DESC, r.created_at DESC
+               LIMIT 100"""
+        ) or []
+        return jsonify(ok=True, reports=_clean(rows))
+
+    @bp.route('/api/mobile/v1/admin/reports/<int:report_id>', methods=['POST'])
+    @csrf.exempt
+    @limiter.limit('60 per minute')
+    @_require_mobile('ADMIN')
+    def mobile_admin_resolve_report(report_id):
+        data = _json_dict()
+        status = str(data.get('status') or '').upper()
+        if status not in {'REVIEWING', 'RESOLVED', 'DISMISSED'}:
+            return jsonify(error='invalid_status'), 400
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute('SELECT status FROM reports WHERE report_id=%s FOR UPDATE', (report_id,))
+            row = cur.fetchone()
+            if not row:
+                conn.rollback()
+                return jsonify(error='report_not_found'), 404
+            cur.execute('UPDATE reports SET status=%s WHERE report_id=%s', (status, report_id))
+            cur.execute(
+                """INSERT INTO admin_audit_logs(admin_id,action,target_type,target_id,details)
+                   VALUES(%s,'REPORT_STATUS','REPORT',%s,%s::jsonb)""",
+                (g.mobile_user['user_id'], report_id, json.dumps({'from': row['status'], 'to': status})),
+            )
+            conn.commit()
+            return jsonify(ok=True, report_id=report_id, status=status)
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
