@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { login } from '../api/auth';
 import type { LoginMode } from '../api/auth';
@@ -95,6 +95,8 @@ const ROLES: {
   },
 ];
 
+const ANDROID_APK_URL = 'https://expo.dev/artifacts/eas/OAXA4RIU6QhOhM9apehqlnstEo8ViJmO4dqZV58NQIo.apk';
+
 export function WelcomeScreen({ navigation }: AuthScreenProps<'Welcome'>) {
   return (
     <Screen hasNativeHeader={false}>
@@ -141,6 +143,19 @@ export function WelcomeScreen({ navigation }: AuthScreenProps<'Welcome'>) {
             <Text style={styles.signupLinkText}>Parent sign-up →</Text>
           </Pressable>
         </View>
+        {Platform.OS === 'web' ? (
+          <View style={styles.apkBanner}>
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel="Download the latest LittleNet Android APK"
+              onPress={() => void Linking.openURL(ANDROID_APK_URL)}
+              style={styles.apkBtn}
+            >
+              <Feather name="download" size={16} color="#0095F6" />
+              <Text style={styles.apkBtnText}>Download Android APK</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </ScrollView>
     </Screen>
   );
@@ -400,6 +415,28 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     marginTop: spacing.lg,
+  },
+  apkBanner: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  apkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    backgroundColor: '#F0F9FF',
+  },
+  apkBtnText: {
+    color: '#0095F6',
+    fontSize: 14,
+    fontWeight: '700',
   },
   modePillContainer: {
     flexDirection: 'row',
