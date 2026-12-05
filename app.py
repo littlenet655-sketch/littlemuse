@@ -77,6 +77,11 @@ def create_app():
         app.register_blueprint(bp)
 
     @app.before_request
+    def mobile_api_cors_preflight():
+        if request.method == 'OPTIONS' and request.path.startswith('/api/mobile/'):
+            return app.make_response(('', 204))
+
+    @app.before_request
     def capture_r2_delete_targets():
         """Remember private R2 objects that a successful child delete must purge.
 
@@ -329,6 +334,19 @@ def create_app():
         img_src = "'self' data: blob:" + (f' {r2_origin}' if r2_origin else '')
         media_src = "'self' blob:" + (f' {r2_origin}' if r2_origin else '')
         response.headers.setdefault('Content-Security-Policy', f"default-src 'self'; img-src {img_src}; media-src {media_src}; font-src 'self' https://fonts.gstatic.com data:; script-src 'self'; object-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+        if request.path.startswith('/api/mobile/'):
+            origin = (request.headers.get('Origin') or '').strip()
+            if origin and (
+                origin.startswith('http://localhost:')
+                or origin.startswith('http://127.0.0.1:')
+                or (origin.startswith('https://') and origin.endswith('.vercel.app'))
+            ):
+                response.headers['Access-Control-Allow-Origin'] = origin
+                response.headers['Vary'] = 'Origin'
+                response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, PATCH, DELETE, OPTIONS'
+                response.headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type, X-Requested-With'
+                response.headers['Access-Control-Max-Age'] = '86400'
+
         if request.is_secure:response.headers.setdefault('Strict-Transport-Security','max-age=31536000; includeSubDomains')
         return response
 
