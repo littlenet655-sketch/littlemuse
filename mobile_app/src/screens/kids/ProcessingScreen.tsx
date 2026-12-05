@@ -67,7 +67,9 @@ export function ProcessingStatusScreen({ route, navigation }: ChildScreenProps<'
   const foreground = useIsForeground();
   const poll = useProcessingStatus(postId || null, foreground);
   const invalidatedPost = useRef<number | null>(null);
-  const nav = navigation as unknown as { navigate: (r: string, p?: object) => void };
+  const resetToKidsTab = (tab: 'FeedTab' | 'CreateTab') => {
+    navigation.reset({ index: 0, routes: [{ name: 'KidsTabs', params: { tab } }] });
+  };
 
   useEffect(() => {
     if (poll.stage === 'allowed' && invalidatedPost.current !== postId) {
@@ -174,15 +176,15 @@ export function ProcessingStatusScreen({ route, navigation }: ChildScreenProps<'
           <Text style={styles.blockedBody}>
             Our safety check decided this post can't be shared. It was not published anywhere — only you can see this screen.
           </Text>
-          <Button label="Create something new" onPress={() => nav.navigate('CreateTab')} />
+          <Button label="Create something new" onPress={() => resetToKidsTab('CreateTab')} />
         </Card>
       ) : null}
 
       {allowed ? (
-        <Button label="View in feed" onPress={() => nav.navigate('FeedTab')} />
+        <Button label="View in feed" onPress={() => resetToKidsTab('FeedTab')} />
       ) : (
         <>
-          {!blocked ? <Button label="Keep browsing" onPress={() => nav.navigate('FeedTab')} /> : null}
+          {!blocked ? <Button label="Keep browsing" onPress={() => resetToKidsTab('FeedTab')} /> : null}
           <Button label={poll.refreshing ? 'Checking…' : 'Refresh status'} variant="secondary" disabled={poll.refreshing || blocked} onPress={() => void poll.refresh()} />
         </>
       )}

@@ -11,7 +11,7 @@ export type AuthStackParamList = {
 
 export type ChildStackParamList = {
   Quiz: { returnTo?: string; autoStart?: boolean } | undefined;
-  KidsTabs: { tab?: string } | undefined;
+  KidsTabs: { tab?: string; initialKind?: 'post' | 'reel' | 'story' } | undefined;
   FeedTab: undefined;
   DiscoverTab: undefined;
   CreateTab: undefined;

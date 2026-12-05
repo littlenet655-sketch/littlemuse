@@ -312,16 +312,18 @@ export function DiscoverScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
   // empty state.
   const exploreFallback: ExploreGridItem[] = useMemo(
     () =>
-      !debounced.trim() && kind === 'Posts' && filteredPosts.length === 0
-        ? curated.map((c) => ({
-            post_id: c.source_id,
-            media_type: c.media_type,
-            media_url: c.media_url ?? null,
-            poster_url: c.poster_url ?? null,
-            is_reel: false,
-            caption: c.caption,
-            is_curated: true,
-          }))
+      (kind === 'Posts' || (kind === 'Reels' && Boolean(debounced.trim()))) && filteredPosts.length === 0
+        ? curated
+            .filter((c) => (kind === 'Reels' ? Boolean(c.is_reel) : true))
+            .map((c) => ({
+              post_id: c.source_id,
+              media_type: c.media_type,
+              media_url: c.media_url ?? null,
+              poster_url: c.poster_url ?? null,
+              is_reel: Boolean(c.is_reel),
+              caption: c.caption,
+              is_curated: true,
+            }))
         : [],
     [debounced, kind, filteredPosts, curated],
   );

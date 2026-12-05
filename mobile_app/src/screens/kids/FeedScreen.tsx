@@ -36,11 +36,13 @@ function StoriesTray({
   token,
   myId,
   myName,
+  myAvatarUrl,
   onOpen,
 }: {
   token?: string;
   myId?: number;
   myName?: string;
+  myAvatarUrl?: string | null;
   onOpen: (story?: TrayStory) => void;
 }) {
   // Read the shared home query instead of firing a duplicate raw fetch: the
@@ -83,9 +85,15 @@ function StoriesTray({
           accessibilityLabel="Your story"
         >
           <View>
-            <StoryRing size={68} seen={ownSeen}>
-              <Avatar uri={own?.avatar_url} name={myName} size={56} />
-            </StoryRing>
+            {myStories.length > 0 ? (
+              <StoryRing size={68} seen={ownSeen}>
+                <Avatar uri={own?.avatar_url ?? myAvatarUrl} name={myName} size={56} />
+              </StoryRing>
+            ) : (
+              <View style={styles.plainStoryWrap}>
+                <Avatar uri={myAvatarUrl} name={myName} size={56} />
+              </View>
+            )}
             <View style={styles.plusBadge} pointerEvents="none">
               <Feather name="plus" size={14} color="#FFFFFF" />
             </View>
@@ -126,6 +134,7 @@ const FeedListHeader = memo(function FeedListHeader({
   token,
   myId,
   myName,
+  myAvatarUrl,
   tab,
   onTabChange,
   onOpenStories,
@@ -135,6 +144,7 @@ const FeedListHeader = memo(function FeedListHeader({
   token?: string;
   myId?: number;
   myName?: string;
+  myAvatarUrl?: string | null;
   tab: FeedTab;
   onTabChange: (tab: FeedTab) => void;
   onOpenStories: (story?: TrayStory) => void;
@@ -143,7 +153,7 @@ const FeedListHeader = memo(function FeedListHeader({
 }) {
   return (
     <>
-      <StoriesTray token={token} myId={myId} myName={myName} onOpen={onOpenStories} />
+      <StoriesTray token={token} myId={myId} myName={myName} myAvatarUrl={myAvatarUrl} onOpen={onOpenStories} />
       <View style={styles.tabs}>
         {(['For You', 'Friends', 'Learn'] as const).map((item) => (
           <Pressable
@@ -219,6 +229,7 @@ const QuizPromoCard = memo(function QuizPromoCard({ onPress }: { onPress: () => 
 const FeedRow = memo(function FeedRow({
   item,
   videoActive,
+  hasStory,
   tab,
   nav,
   onNotInterestedItem,
@@ -226,6 +237,7 @@ const FeedRow = memo(function FeedRow({
 }: {
   item: FeedItem;
   videoActive: boolean;
+  hasStory: boolean;
   tab: FeedTab;
   nav: { navigate: (r: string, p: object) => void };
   onNotInterestedItem: (sourceType: 'SOCIAL' | 'CURATED', sourceId: number) => void;
@@ -241,6 +253,7 @@ const FeedRow = memo(function FeedRow({
   return (
     <PostCard
       item={item}
+      hasStory={hasStory}
       onOpen={post ? () => nav.navigate('PostDetail', post) : undefined}
       onProfile={profile
         ? () => nav.navigate('OtherProfile', profile)
@@ -257,6 +270,7 @@ const FeedRow = memo(function FeedRow({
 }, (prev, next) =>
   prev.item === next.item &&
   prev.videoActive === next.videoActive &&
+  prev.hasStory === next.hasStory &&
   prev.tab === next.tab &&
   prev.onDeletedItem === next.onDeletedItem,
 );
@@ -369,12 +383,29 @@ export function FeedScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
     }
   }, [session]);
 
+  const homeQuery = useQuery({
+    queryKey: [...kidsKeys.home, session?.token],
+    queryFn: () => fetchKidsHome(session?.token ?? ''),
+    enabled: !!session?.token,
+    staleTime: 120_000,
+  });
+  const activeStoryChildIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const s of (homeQuery.data?.stories ?? []) as TrayStory[]) {
+      if (s.child_id != null) ids.add(Number(s.child_id));
+    }
+    return ids;
+  }, [homeQuery.data?.stories]);
+
+  const myAvatarUrl = typeof session?.user.profile?.avatar_url === 'string' ? session.user.profile.avatar_url : null;
+
   const listHeader = useMemo(() => (
     <>
       <FeedListHeader
         token={session?.token}
         myId={session?.user.user_id}
         myName={session?.user.full_name}
+        myAvatarUrl={myAvatarUrl}
         tab={tab}
         onTabChange={onTabChange}
         onOpenStories={onOpenStories}
@@ -383,21 +414,23 @@ export function FeedScreen({ navigation }: ChildScreenProps<'KidsTabs'>) {
       />
       {tab === 'Learn' ? <QuizPromoCard onPress={openQuiz} /> : null}
     </>
-  ), [session?.token, session?.user.user_id, session?.user.full_name, tab, onTabChange, onOpenStories, nav, online, feed.error, openQuiz]);
+  ), [session?.token, session?.user.user_id, session?.user.full_name, myAvatarUrl, tab, onTabChange, onOpenStories, nav, online, feed.error, openQuiz]);
 
   const renderFeedItem = useCallback(({ item }: { item: FeedItem }) => {
     const key = feedKey(item);
+    const hasStory = item.source_type === 'SOCIAL' && item.child_id != null && activeStoryChildIds.has(Number(item.child_id));
     return (
       <FeedRow
         item={item}
         videoActive={focused && foreground && activeVideoKey === key}
+        hasStory={hasStory}
         tab={tab}
         nav={nav}
         onNotInterestedItem={notInterested}
         onDeletedItem={deletedItem}
       />
     );
-  }, [focused, foreground, activeVideoKey, tab, nav, notInterested, deletedItem]);
+  }, [focused, foreground, activeVideoKey, activeStoryChildIds, tab, nav, notInterested, deletedItem]);
 
   const listFooter = useMemo(() => {
     // Purely visual gate: show the kit end-of-feed card only when real items
@@ -436,6 +469,7 @@ const styles = StyleSheet.create({
   trayContent: { gap: 12, paddingHorizontal: spacing.md, paddingVertical: 6 },
   trayCell: { alignItems: 'center', width: 72 },
   trayName: { marginTop: 5, fontSize: 12, color: colors.muted, fontWeight: '600', maxWidth: 72, textAlign: 'center' },
+  plainStoryWrap: { width: 68, height: 68, alignItems: 'center', justifyContent: 'center' },
   plusBadge: {
     position: 'absolute',
     right: 2,

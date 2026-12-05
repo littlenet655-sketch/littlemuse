@@ -134,6 +134,7 @@ export function PostCard({
   onNotInterested,
   onControlledShare,
   onDeleted,
+  hasStory = false,
   inlineVideoPlayback = false,
   videoActive = false,
 }: {
@@ -145,6 +146,7 @@ export function PostCard({
   onControlledShare?: () => void;
   /** Fired after the server confirms the delete so parents can drop the card locally. */
   onDeleted?: (postId: number) => void;
+  hasStory?: boolean;
   inlineVideoPlayback?: boolean;
   videoActive?: boolean;
 }) {
@@ -357,9 +359,13 @@ export function PostCard({
     <View style={styles.card}>
       <View style={styles.row}>
         <Pressable onPress={onProfile} disabled={!onProfile} style={styles.profileRow}>
-          <StoryRing size={52} seen={false}>
+          {hasStory ? (
+            <StoryRing size={52} seen={false}>
+              <Avatar uri={item.avatar_url} name={item.full_name} size={40} />
+            </StoryRing>
+          ) : (
             <Avatar uri={item.avatar_url} name={item.full_name} size={40} />
-          </StoryRing>
+          )}
           <View style={styles.meta}>
             <Text style={styles.name}>{item.full_name ?? 'Friend'}</Text>
             {item.content_category ? (

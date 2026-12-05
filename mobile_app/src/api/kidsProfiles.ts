@@ -31,6 +31,7 @@ export interface CuratedSearchItem {
   media_type?: string;
   media_url?: string | null;
   poster_url?: string | null;
+  is_reel?: boolean;
   content_category?: string;
 }
 

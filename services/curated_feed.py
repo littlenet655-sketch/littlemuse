@@ -158,6 +158,7 @@ def normalize_social_item(row: dict[str, Any]) -> dict[str, Any]:
         "source_type": "SOCIAL",
         "source_id": int(row["post_id"]),
         "post_id": int(row["post_id"]),
+        "child_id": int(row["child_id"]) if row.get("child_id") is not None else None,
         "author_name": str(row.get("full_name") or "Friend"),
         "full_name": str(row.get("full_name") or "Friend"),
         "avatar_url": row.get("profile_picture"),
@@ -585,13 +586,34 @@ def get_or_create_feed_session(
 
     from services.recommendation import rank_candidates, apply_diversity_and_balance
 
+    def _is_fresh_upload(item: dict[str, Any], max_age_hours: float = 2.0) -> bool:
+        from datetime import datetime, timezone
+        raw = (item.get("ranking_metadata") or {}).get("created_at") or item.get("created_at")
+        if not raw:
+            return False
+        try:
+            dt = raw if isinstance(raw, datetime) else datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            age_hours = (datetime.now(timezone.utc) - dt.astimezone(timezone.utc)).total_seconds() / 3600.0
+            return 0.0 <= age_hours <= max_age_hours
+        except (TypeError, ValueError, OverflowError):
+            return False
+
     if unseen_curated or unseen_social:
-        combined = merge_candidates(unseen_social, unseen_curated)
+        fresh_uploads = sorted(
+            [s for s in unseen_social if _is_fresh_upload(s)],
+            key=lambda s: str((s.get("ranking_metadata") or {}).get("created_at") or s.get("created_at") or ""),
+            reverse=True,
+        )[:3]
+        fresh_keys = {_ckey(s) for s in fresh_uploads}
+        remaining_social = [s for s in unseen_social if _ckey(s) not in fresh_keys]
+        combined = merge_candidates(remaining_social, unseen_curated)
         try:
             ranked = rank_candidates(child_id, combined, shuffle=True)
         except TypeError:
             ranked = rank_candidates(child_id, combined)
-        diversified = apply_diversity_and_balance(ranked, max_consecutive=2)
+        diversified = fresh_uploads + apply_diversity_and_balance(ranked, max_consecutive=2)
     else:
         # Catalog exhausted inside the serving window (e.g. a 5-reel catalog
         # the child already watched): rotation fallback. Serve the eligible
@@ -970,13 +992,18 @@ def record_feed_impression(
 
 def search_curated_content(child_id: int, query: str, limit: int = 20) -> list[dict[str, Any]]:
     """Search safe published curated content by title, caption, category or hashtag."""
+    import re
+
     cats = effective_categories(child_id)
     child_age = _child_real_age(child_id)
-    cleaned = str(query or "").strip().lstrip("#").lower()
+    raw_query = str(query or "").strip()
+    is_hashtag = raw_query.startswith("#")
+    cleaned = raw_query.lstrip("#").strip().lower()
     if not cleaned or not cats:
         return []
 
     pattern = f"%{cleaned}%"
+    word_regex = rf"(^|[^[:alnum:]_]){re.escape(cleaned)}([^[:alnum:]_]|$)"
     rows = fetch_all(
         """SELECT DISTINCT
              cc.content_id, cc.creator_id,
@@ -1001,13 +1028,36 @@ def search_curated_content(child_id: int, query: str, limit: int = 20) -> list[d
              AND cat.display_name = ANY(%s)
              AND cc.min_age <= %s AND cc.max_age >= %s
              AND (
-               LOWER(cc.title) LIKE %s
-               OR LOWER(cc.caption) LIKE %s
-               OR LOWER(cat.display_name) LIKE %s
-               OR LOWER(h.tag) LIKE %s
+               (%s AND (
+                 cc.title ~* %s
+                 OR cc.caption ~* %s
+                 OR cat.display_name ~* %s
+                 OR LOWER(COALESCE(h.tag, '')) = %s
+               ))
+               OR (NOT %s AND (
+                 LOWER(cc.title) LIKE %s
+                 OR LOWER(cc.caption) LIKE %s
+                 OR LOWER(cat.display_name) LIKE %s
+                 OR LOWER(h.tag) LIKE %s
+               ))
              )
            ORDER BY cc.editorial_weight DESC, cc.content_id DESC
            LIMIT %s""",
-        (cats, child_age, child_age, pattern, pattern, pattern, pattern, limit),
+        (
+            cats,
+            child_age,
+            child_age,
+            is_hashtag,
+            word_regex,
+            word_regex,
+            word_regex,
+            cleaned,
+            is_hashtag,
+            pattern,
+            pattern,
+            pattern,
+            pattern,
+            limit,
+        ),
     )
     return hydrate_curated_engagement(child_id, [normalize_curated_item(r) for r in rows])

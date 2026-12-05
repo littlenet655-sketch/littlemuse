@@ -383,7 +383,15 @@ export function StoriesScreen({ navigation, route }: ChildScreenProps<'Stories'>
         </View>
         <EmptyState title="No stories" body="New stories from friends will appear here." />
         <View style={styles.emptyActions}>
-          <Button label="Create a story" onPress={() => nav.navigate('KidsTabs', { tab: 'CreateTab', initialKind: 'story' })} />
+          <Button
+            label="Create a story"
+            onPress={() =>
+              navigation.reset({
+                index: 0,
+                routes: [{ name: 'KidsTabs', params: { tab: 'CreateTab', initialKind: 'story' } }],
+              })
+            }
+          />
           <Button label="Back to Home" variant="secondary" onPress={closeStories} />
         </View>
       </Screen>
@@ -422,18 +430,28 @@ export function StoriesScreen({ navigation, route }: ChildScreenProps<'Stories'>
             ))}
           </View>
           <View style={styles.identity}>
-            <StoryRing size={44} seen={false}>
-              <Avatar uri={current.avatar_url} name={current.full_name ?? 'Friend'} size={32} />
-            </StoryRing>
-            <View style={styles.identityMeta}>
-              <View style={styles.nameRow}>
-                <Text style={styles.name}>{current.full_name ?? 'Friend'}</Text>
-                {current.created_at && !Number.isNaN(Date.parse(current.created_at)) ? (
-                  <Text style={styles.timestamp}> · {shortAgo(Date.now() - Date.parse(current.created_at))}</Text>
-                ) : null}
+            <Pressable
+              onPress={() => {
+                if (current.child_id) navigation.navigate('OtherProfile', { targetId: current.child_id });
+              }}
+              disabled={!current.child_id}
+              style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel={`View ${current.full_name ?? 'Friend'}'s profile`}
+            >
+              <StoryRing size={44} seen={false}>
+                <Avatar uri={current.avatar_url} name={current.full_name ?? 'Friend'} size={32} />
+              </StoryRing>
+              <View style={styles.identityMeta}>
+                <View style={styles.nameRow}>
+                  <Text style={styles.name}>{current.full_name ?? 'Friend'}</Text>
+                  {current.created_at && !Number.isNaN(Date.parse(current.created_at)) ? (
+                    <Text style={styles.timestamp}> · {shortAgo(Date.now() - Date.parse(current.created_at))}</Text>
+                  ) : null}
+                </View>
+                {expiryLabel ? <Text style={styles.expiry}>{expiryLabel}</Text> : null}
               </View>
-              {expiryLabel ? <Text style={styles.expiry}>{expiryLabel}</Text> : null}
-            </View>
+            </Pressable>
             {isOwnStory && viewers ? (
               <Pressable
                 onPress={() => setViewersOpen((v) => !v)}
@@ -445,7 +463,15 @@ export function StoriesScreen({ navigation, route }: ChildScreenProps<'Stories'>
                 <Text style={styles.viewersText}>{viewers.length}</Text>
               </Pressable>
             ) : null}
-            <Pressable onPress={() => nav.navigate('CreateTab', { initialKind: 'story' })} style={styles.create}>
+            <Pressable
+              onPress={() =>
+                navigation.reset({
+                  index: 0,
+                  routes: [{ name: 'KidsTabs', params: { tab: 'CreateTab', initialKind: 'story' } }],
+                })
+              }
+              style={styles.create}
+            >
               <Text style={styles.createText}>＋ Story</Text>
             </Pressable>
             {isOwnStory ? (

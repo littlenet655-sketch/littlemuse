@@ -45,6 +45,11 @@ def _hashtag_regex(value):
     return rf"(^|[^[:alnum:]_])#{re.escape(str(value or '').lower())}([^[:alnum:]_]|$)"
 
 
+def _category_word_regex(value):
+    """Match a whole word in category names so #cat does not match Education."""
+    return rf"(^|[^[:alnum:]_]){re.escape(str(value or '').lower())}([^[:alnum:]_]|$)"
+
+
 def _scope_params(viewer_id):
     return effective_categories(viewer_id), _age_group(viewer_id)
 
@@ -63,13 +68,14 @@ def search_visible_posts(viewer_id, query, limit=50):
     cats, age_group = _scope_params(viewer_id)
     word_pattern = _like_pattern(clean)
     tag_regex = _hashtag_regex(clean)
+    cat_regex = _category_word_regex(clean)
     is_hashtag = str(query or "").strip().startswith("#")
     limit = max(1, min(int(limit), 50))
 
     return fetch_all(
         """WITH search_input AS (
               SELECT %s::text AS clean, %s::text AS word_pattern, %s::text AS tag_regex,
-                     %s::boolean AS is_hashtag
+                     %s::text AS cat_regex, %s::boolean AS is_hashtag
             ), hidden_commenters AS (
               SELECT blocked_id AS user_id FROM blocked_users WHERE blocker_id=%s
               UNION SELECT blocker_id FROM blocked_users WHERE blocked_id=%s
@@ -99,7 +105,8 @@ def search_visible_posts(viewer_id, query, limit=50):
                 ) THEN 12 ELSE 0 END +
                 CASE WHEN NOT s.is_hashtag AND COALESCE(p.caption,'') ILIKE s.word_pattern ESCAPE '!' THEN 8 ELSE 0 END +
                 CASE WHEN mc.post_id IS NOT NULL THEN 6 ELSE 0 END +
-                CASE WHEN NOT s.is_hashtag AND COALESCE(p.content_category,'') ILIKE s.word_pattern ESCAPE '!' THEN 3 ELSE 0 END +
+                CASE WHEN (s.is_hashtag AND COALESCE(p.content_category,'') ~* s.cat_regex)
+                       OR (NOT s.is_hashtag AND COALESCE(p.content_category,'') ILIKE s.word_pattern ESCAPE '!') THEN 3 ELSE 0 END +
                 CASE WHEN NOT s.is_hashtag AND COALESCE(u.username,'') ILIKE s.word_pattern ESCAPE '!' THEN 3 ELSE 0 END +
                 CASE WHEN NOT s.is_hashtag AND COALESCE(u.full_name,'') ILIKE s.word_pattern ESCAPE '!' THEN 2 ELSE 0 END
               ) AS search_score
@@ -123,6 +130,7 @@ def search_visible_posts(viewer_id, query, limit=50):
                   COALESCE(p.caption,'') ~* s.tag_regex
                   OR pt.post_id IS NOT NULL
                   OR mc.post_id IS NOT NULL
+                  OR COALESCE(p.content_category,'') ~* s.cat_regex
                 ))
                 OR (NOT s.is_hashtag AND (
                   COALESCE(p.caption,'') ILIKE s.word_pattern ESCAPE '!'
@@ -142,6 +150,7 @@ def search_visible_posts(viewer_id, query, limit=50):
             clean,
             word_pattern,
             tag_regex,
+            cat_regex,
             is_hashtag,
             viewer_id,
             viewer_id,

@@ -1585,7 +1585,7 @@ def register_mobile_api(bp):
         q = str(request.args.get("q") or "").strip()
         if q and scan_pii(q).get("detected"):
             return jsonify(ok=True, pii_warning=True, children=[], posts=[])
-        kids = discoverable_children(uid, q.lstrip("#") if q and not q.startswith("#") else None, 30)
+        kids = discoverable_children(uid, q.lstrip("#") if q else None, 30)
         rel_map = batch_relationship_states(uid, [child.get("user_id") for child in kids])
         out = []
         for child in kids:
@@ -4922,7 +4922,7 @@ def register_mobile_api(bp):
         # sequential DB round trips per item (the dominant feed latency cost).
         _ref_set = set()
         for _it in page["items"]:
-            for _k in ("media_reference", "poster_reference"):
+            for _k in ("media_reference", "poster_reference", "avatar_reference", "avatar_url"):
                 _r = _it.get(_k)
                 if _r:
                     _rs = str(_r).strip()
@@ -4938,6 +4938,14 @@ def register_mobile_api(bp):
             if item.get("poster_reference"):
                 p_res = resolve_media_delivery(item["poster_reference"], viewer_id=uid, viewer_role="CHILD", auth_decisions=_auth)
                 item["poster_url"] = p_res.get("url")
+            raw_av = item.get("avatar_reference") or item.get("avatar_url")
+            if raw_av and _is_r2_reference(str(raw_av).strip()):
+                av_res = resolve_media_delivery(str(raw_av).strip(), viewer_id=uid, viewer_role="CHILD", auth_decisions=_auth)
+                item["avatar_url"] = av_res.get("url")
+            elif raw_av and str(raw_av).strip().startswith(("http://", "https://")):
+                item["avatar_url"] = str(raw_av).strip()
+            else:
+                item["avatar_url"] = None
         return jsonify(ok=True, **_clean(page))
 
     @bp.route("/api/mobile/v2/kids/reels")
@@ -4975,11 +4983,12 @@ def register_mobile_api(bp):
         # Batch the poster authorization for the whole page (same N+1 fix as feed).
         _ref_set = set()
         for _it in page["items"]:
-            _r = _it.get("poster_reference")
-            if _r:
-                _rs = str(_r).strip()
-                if _rs and _is_r2_reference(_rs):
-                    _ref_set.add(_rs)
+            for _k in ("poster_reference", "avatar_reference", "avatar_url"):
+                _r = _it.get(_k)
+                if _r:
+                    _rs = str(_r).strip()
+                    if _rs and _is_r2_reference(_rs):
+                        _ref_set.add(_rs)
         _auth = _media_allowed_many(uid, "CHILD", _ref_set)
         for item in page["items"]:
             source_type = str(item.get("source_type") or "").upper()
@@ -5010,6 +5019,14 @@ def register_mobile_api(bp):
                     auth_decisions=_auth,
                 )
                 item["poster_url"] = p_res.get("url")
+            raw_av = item.get("avatar_reference") or item.get("avatar_url")
+            if raw_av and _is_r2_reference(str(raw_av).strip()):
+                av_res = resolve_media_delivery(str(raw_av).strip(), viewer_id=uid, viewer_role="CHILD", auth_decisions=_auth)
+                item["avatar_url"] = av_res.get("url")
+            elif raw_av and str(raw_av).strip().startswith(("http://", "https://")):
+                item["avatar_url"] = str(raw_av).strip()
+            else:
+                item["avatar_url"] = None
         return jsonify(ok=True, **_clean(page))
 
     @bp.route("/api/mobile/v2/kids/reels/curated/<int:content_id>/playback")
@@ -5526,7 +5543,7 @@ def register_mobile_api(bp):
         if q and scan_pii(q).get("detected"):
             return jsonify(ok=True, pii_warning=True, children=[], posts=[], curated=[])
 
-        kids = discoverable_children(uid, q.lstrip("#") if q and not q.startswith("#") else None, 30)
+        kids = discoverable_children(uid, q.lstrip("#") if q else None, 30)
         rel_map = batch_relationship_states(uid, [child.get("user_id") for child in kids])
         t_kids = _time.perf_counter()
 

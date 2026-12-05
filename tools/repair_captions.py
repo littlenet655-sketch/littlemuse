@@ -188,6 +188,65 @@ def backfill_missing_avatars() -> dict:
     }
 
 
+def seed_fresh_stories() -> dict:
+    """Ensure seeded/discoverable child accounts have fresh 24h safe R2 stories
+    so the Stories tray showcases real friends (Maya Sharma, Ananya, Aarav, etc.)."""
+    kids = fetch_all(
+        """SELECT u.user_id, u.username, u.full_name
+             FROM users u
+             JOIN child_profiles cp ON cp.child_id = u.user_id
+            WHERE u.role = 'CHILD'
+              AND u.account_status = 'ACTIVE'
+              AND u.username IN (
+                  'maya_astronomy', 'ananya_explores', 'aarav_cooking',
+                  'kabir_sports', 'leo_robotics', 'sam_origami'
+              )
+            ORDER BY u.user_id ASC"""
+    ) or []
+    media_pool = fetch_all(
+        """SELECT cma.delivery_object_key AS ref, cat.display_name AS category
+             FROM curated_media_assets cma
+             JOIN curated_content cc ON cc.asset_id = cma.asset_id
+             JOIN content_categories cat ON cat.category_id = cc.category_id
+            WHERE cma.media_type = 'IMAGE'
+              AND cma.moderation_status = 'ALLOWED'
+              AND cma.is_safe = TRUE
+              AND cma.delivery_object_key LIKE 'uploads/r2/%%'
+            ORDER BY cc.content_id ASC"""
+    ) or []
+    if not kids or not media_pool:
+        return {"ok": False, "created": 0}
+
+    created = 0
+    for idx, k in enumerate(kids):
+        uid = int(k["user_id"])
+        existing = fetch_all(
+            """SELECT post_id FROM posts
+                WHERE child_id = %s AND is_story = TRUE
+                  AND created_at > NOW() - INTERVAL '20 hours'
+                  AND moderation_status = 'ALLOWED' AND is_safe = TRUE
+                LIMIT 1""",
+            (uid,),
+        )
+        if existing:
+            continue
+        pick = media_pool[(idx * 3) % len(media_pool)]
+        execute(
+            """INSERT INTO posts(
+                   child_id, content_category, caption, media_type, media_path,
+                   moderation_status, processing_status, is_safe, is_story, audience_age_group
+               ) VALUES (%s, %s, %s, 'IMAGE', %s, 'ALLOWED', 'ALLOWED', TRUE, TRUE, 'ALL')""",
+            (
+                uid,
+                pick.get("category") or "General Knowledge",
+                f"Sharing a happy moment from {k.get('full_name') or k.get('username')}!",
+                pick["ref"],
+            ),
+        )
+        created += 1
+    return {"ok": True, "created": created}
+
+
 def _fetch_thumb_image(url: str, media_type: str):
     import io
     import shutil

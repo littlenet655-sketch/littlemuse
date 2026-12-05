@@ -375,7 +375,7 @@ def caption_apply(payload_json: str):
     """Apply vetted caption repairs and hide acceptance-test posts."""
     import json
     os.chdir("/root/littlenet")
-    from tools.repair_captions import apply_repairs, backfill_missing_avatars
+    from tools.repair_captions import apply_repairs, backfill_missing_avatars, seed_fresh_stories
     data = json.loads(payload_json)
     res = apply_repairs(
         curated_updates=data.get("curated_updates"),
@@ -384,6 +384,8 @@ def caption_apply(payload_json: str):
     )
     if data.get("backfill_avatars"):
         res["avatars"] = backfill_missing_avatars()
+    if data.get("seed_stories"):
+        res["stories"] = seed_fresh_stories()
     return res
 
 

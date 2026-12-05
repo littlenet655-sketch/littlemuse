@@ -263,7 +263,7 @@ export function QuizScreen({ navigation, route }: ChildScreenProps<'Quiz'>) {
           <Card>
             <Notice tone="info" message="We could not load your safety quiz right now. You are still safely protected — pull or tap retry in a moment." />
             <Button label="Retry" onPress={() => void load()} />
-            {practiceMode ? <Button label="Back to Learn" variant="secondary" onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('DiscoverTab')} /> : null}
+            {practiceMode ? <Button label="Back to Learn" variant="secondary" onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.reset({ index: 0, routes: [{ name: 'KidsTabs', params: { tab: 'DiscoverTab' } }] })} /> : null}
           </Card>
         </ScrollView>
       </Screen>
@@ -288,7 +288,7 @@ export function QuizScreen({ navigation, route }: ChildScreenProps<'Quiz'>) {
           <Card>
             <GateNotice error={error} />
             <Button label="Retry" onPress={() => void load()} />
-            {practiceMode ? <Button label="Back to Learn" variant="secondary" onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('DiscoverTab')} /> : null}
+            {practiceMode ? <Button label="Back to Learn" variant="secondary" onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.reset({ index: 0, routes: [{ name: 'KidsTabs', params: { tab: 'DiscoverTab' } }] })} /> : null}
             {canFailOpen ? (
               <>
                 <View style={{ height: 10 }} />
@@ -476,7 +476,7 @@ export function QuizScreen({ navigation, route }: ChildScreenProps<'Quiz'>) {
           </Text>
           {practiceMode ? <>
             <Button label="Finish Quiz" variant="secondary" onPress={() => { clearPendingTimeouts(); setPhase('complete'); }} />
-            <Button label="Back to Learn" variant="secondary" onPress={() => { clearPendingTimeouts(); if (navigation.canGoBack()) navigation.goBack(); else navigation.navigate('DiscoverTab'); }} />
+            <Button label="Back to Learn" variant="secondary" onPress={() => { clearPendingTimeouts(); if (navigation.canGoBack()) navigation.goBack(); else navigation.reset({ index: 0, routes: [{ name: 'KidsTabs', params: { tab: 'DiscoverTab' } }] }); }} />
           </> : null}
 
           {/* Dynamic Animated Progress Bar */}
