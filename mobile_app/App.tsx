@@ -13,8 +13,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Image,
+  Platform,
   StatusBar,
   StyleSheet,
+  View,
 } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -81,7 +83,7 @@ export default function App() {
     return remove;
   }, []);
 
-  return (
+  const content = (
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
       <QueryProvider>
@@ -94,9 +96,35 @@ export default function App() {
       </QueryProvider>
     </SafeAreaProvider>
   );
+
+  if (Platform.OS === 'web') {
+    return (
+      <View style={styles.webBackdrop}>
+        <View style={styles.webShell}>{content}</View>
+      </View>
+    );
+  }
+
+  return content;
 }
 
 const styles = StyleSheet.create({
+  webBackdrop: {
+    flex: 1,
+    backgroundColor: '#F3F4F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  webShell: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 460,
+    backgroundColor: '#FFFFFF',
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: '#E5E7EB',
+    overflow: 'hidden',
+  },
   splash: {
     ...StyleSheet.absoluteFill,
     backgroundColor: '#FFF9F2',
